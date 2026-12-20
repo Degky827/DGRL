@@ -33,7 +33,7 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
     final p = Provider.of<AppProvider>(context, listen: false);
     final student = p.currentStudent;
     final grades = p.getGradesForSemester(_selectedSemester!);
-    final gpa = p.selectedGPA;
+    final gpa = p.gpaFor(grades);
     final cgpa = p.cgpa;
 
     final pdf = pw.Document();
@@ -47,11 +47,14 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
               width: double.infinity,
               padding: const pw.EdgeInsets.all(20),
               color: PdfColors.indigo,
-              child: pw.Text('Digital Grade-Report Locker',
-                  style: pw.TextStyle(
-                      color: PdfColors.white,
-                      fontSize: 22,
-                      fontWeight: pw.FontWeight.bold)),
+              child: pw.Text(
+                'Digital Grade-Report Locker',
+                style: pw.TextStyle(
+                  color: PdfColors.white,
+                  fontSize: 22,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
             ),
             pw.SizedBox(height: 20),
             pw.Row(
@@ -60,9 +63,10 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
                 pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text('Name: ${student?.fullName ?? ''}',
-                        style:
-                            pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    pw.Text(
+                      'Name: ${student?.fullName ?? ''}',
+                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                    ),
                     pw.Text('ID: ${student?.studentId ?? ''}'),
                     pw.Text('Dept: ${student?.department ?? ''}'),
                     pw.Text('Batch: ${student?.batch ?? ''}'),
@@ -72,16 +76,17 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
                     pw.Text('Semester: $_selectedSemester'),
-                    pw.Text('GPA: ${gpa.toStringAsFixed(2)}'),
-                    pw.Text('CGPA: ${cgpa.toStringAsFixed(2)}'),
+                    pw.Text('GPA: ${(gpa?.toStringAsFixed(2) ?? 'N/A')}'),
+                    pw.Text('CGPA: ${(cgpa?.toStringAsFixed(2) ?? 'N/A')}'),
                   ],
                 ),
               ],
             ),
             pw.SizedBox(height: 20),
-            pw.Text('Academic Results',
-                style: pw.TextStyle(
-                    fontSize: 16, fontWeight: pw.FontWeight.bold)),
+            pw.Text(
+              'Academic Results',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+            ),
             pw.SizedBox(height: 10),
             pw.Table(
               border: pw.TableBorder.all(color: PdfColors.grey400),
@@ -101,16 +106,18 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
                 ),
                 ...grades.map((g) {
                   final c = p.getCourseInfo(g.courseCode);
-                  return pw.TableRow(children: [
-                    _td(g.courseCode),
-                    _td(c?.courseTitle ?? ''),
-                    _td('${c?.creditHours ?? 0}'),
-                    _td(g.midScore.toStringAsFixed(1)),
-                    _td(g.assignmentScore.toStringAsFixed(1)),
-                    _td(g.finalScore.toStringAsFixed(1)),
-                    _td(g.totalScore.toStringAsFixed(1)),
-                    _td(g.letterGrade),
-                  ]);
+                  return pw.TableRow(
+                    children: [
+                      _td(g.courseCode),
+                      _td(c?.courseTitle ?? ''),
+                      _td('${c?.creditHours ?? 0}'),
+                      _td(g.midScore.toStringAsFixed(1)),
+                      _td(g.assignmentScore.toStringAsFixed(1)),
+                      _td(g.finalScore.toStringAsFixed(1)),
+                      _td(g.totalScore.toStringAsFixed(1)),
+                      _td(g.letterGrade),
+                    ],
+                  );
                 }),
               ],
             ),
@@ -119,9 +126,9 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
               width: double.infinity,
               alignment: pw.Alignment.centerRight,
               child: pw.Text(
-                  'Generated: ${DateTime.now().toString().split('.')[0]}',
-                  style:
-                      const pw.TextStyle(fontSize: 10, color: PdfColors.grey)),
+                'Generated: ${DateTime.now().toString().split('.')[0]}',
+                style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey),
+              ),
             ),
           ],
         ),
@@ -136,15 +143,12 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
   }
 
   pw.Widget _th(String text) => pw.Padding(
-        padding: const pw.EdgeInsets.all(8),
-        child: pw.Text(text,
-            style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-      );
+    padding: const pw.EdgeInsets.all(8),
+    child: pw.Text(text, style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+  );
 
-  pw.Widget _td(String text) => pw.Padding(
-        padding: const pw.EdgeInsets.all(8),
-        child: pw.Text(text),
-      );
+  pw.Widget _td(String text) =>
+      pw.Padding(padding: const pw.EdgeInsets.all(8), child: pw.Text(text));
 
   @override
   Widget build(BuildContext context) {
@@ -169,8 +173,10 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
                 const Text('Select Semester', style: AppTextStyles.h3),
                 const SizedBox(height: 14),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primary,
                     borderRadius: BorderRadius.circular(14),
@@ -180,15 +186,15 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
                     isExpanded: true,
                     underline: const SizedBox(),
                     dropdownColor: AppColors.primary,
-                    style: const TextStyle(
-                        color: Colors.white, fontSize: 15),
-                    icon: const Icon(Icons.arrow_drop_down,
-                        color: Colors.white),
+                    style: const TextStyle(color: Colors.white, fontSize: 15),
+                    icon: const Icon(
+                      Icons.arrow_drop_down,
+                      color: Colors.white,
+                    ),
                     items: provider.semesters.map((s) {
                       return DropdownMenuItem(value: s, child: Text(s));
                     }).toList(),
-                    onChanged: (v) =>
-                        setState(() => _selectedSemester = v),
+                    onChanged: (v) => setState(() => _selectedSemester = v),
                   ),
                 ),
                 const SizedBox(height: 24),
@@ -199,20 +205,32 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Report Preview',
-                            style: AppTextStyles.h3),
+                        const Text('Report Preview', style: AppTextStyles.h3),
                         const SizedBox(height: 14),
-                        _previewRow('Student',
-                            provider.currentStudent?.fullName ?? ''),
+                        _previewRow(
+                          'Student',
+                          provider.currentStudent?.fullName ?? '',
+                        ),
                         _previewRow('Semester', _selectedSemester!),
                         _previewRow(
-                            'GPA',
-                            provider.selectedGPA.toStringAsFixed(2)),
+                          'GPA',
+                          (provider
+                                  .gpaFor(
+                                    provider.getGradesForSemester(
+                                      _selectedSemester!,
+                                    ),
+                                  )
+                                  ?.toStringAsFixed(2) ??
+                              'N/A'),
+                        ),
                         _previewRow(
-                            'CGPA', provider.cgpa.toStringAsFixed(2)),
+                          'CGPA',
+                          (provider.cgpa?.toStringAsFixed(2) ?? 'N/A'),
+                        ),
                         _previewRow(
-                            'Courses',
-                            '${provider.getGradesForSemester(_selectedSemester!).length}'),
+                          'Courses',
+                          '${provider.getGradesForSemester(_selectedSemester!).length}',
+                        ),
                       ],
                     ),
                   ),
@@ -241,11 +259,11 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
                           )
                         : const Icon(Icons.picture_as_pdf_rounded),
                     label: Text(
-                      _isLoading
-                          ? 'Generating...'
-                          : 'Generate & Download PDF',
+                      _isLoading ? 'Generating...' : 'Generate & Download PDF',
                       style: const TextStyle(
-                          fontWeight: FontWeight.w600, fontSize: 15),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
                     ),
                     onPressed: _isLoading || _selectedSemester == null
                         ? null
@@ -267,8 +285,7 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: AppTextStyles.bodySmall),
-          Text(value,
-              style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
         ],
       ),
     );
