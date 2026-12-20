@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../services/gpa.dart';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/student.dart';
@@ -17,12 +19,11 @@ class AppProvider with ChangeNotifier {
   Student? _currentStudent;
   List<Grade> _grades = [];
   List<String> _semesters = [];
-  double _gpa = 0.0;
-  double _cgpa = 0.0;
-  double _selectedGPA = 0.0;
   String _selectedSemester = '';
   bool _isLoading = false;
   bool _isLoggedIn = false;
+  bool _isAdmin = false;
+  bool get isAdmin => _isLoggedIn && _isAdmin;
   List<Course> _courses = [];
   List<Notification> _notifications = [];
   int _unreadNotificationCount = 0;
@@ -31,9 +32,9 @@ class AppProvider with ChangeNotifier {
   Student? get currentStudent => _currentStudent;
   List<Grade> get grades => _grades;
   List<String> get semesters => _semesters;
-  double get gpa => _gpa;
-  double get cgpa => _cgpa;
-  double get selectedGPA => _selectedGPA;
+  double? gpaFor(Iterable<Grade> grades) => weightedGpa(grades, _courses);
+  double? get cgpa => gpaFor(_grades);
+  double? get selectedGPA => gpaFor(getGradesForSemester(_selectedSemester));
   String get selectedSemester => _selectedSemester;
   bool get isLoading => _isLoading;
   bool get isLoggedIn => _isLoggedIn;
@@ -57,6 +58,7 @@ class AppProvider with ChangeNotifier {
 
       if (_isLoggedIn) {
         final userData = await _authService.getCurrentUser();
+        _isAdmin = userData?['role'] == 'admin';
         if (userData != null && userData['student_id'] != null) {
           _currentStudent = Student.fromMap(userData);
           try {
@@ -88,6 +90,7 @@ class AppProvider with ChangeNotifier {
     try {
       final role = await _authService.login(id, password, remember: remember);
 
+      _isAdmin = role == 'admin';
       if (role != null) {
         final userData = await _authService.getCurrentUser();
         if (userData != null) {
@@ -117,14 +120,17 @@ class AppProvider with ChangeNotifier {
   }
 
   Future<void> logout() async {
+    _stopListeners();
+    _courses = [];
+    _notifications = [];
+    _unreadNotificationCount = 0;
     await _authService.logout();
     _currentStudent = null;
     _grades = [];
     _semesters = [];
-    _gpa = 0.0;
-    _cgpa = 0.0;
+
     _selectedSemester = '';
-    _selectedGPA = 0.0;
+
     _isLoggedIn = false;
     notifyListeners();
   }
@@ -135,16 +141,12 @@ class AppProvider with ChangeNotifier {
     _grades = await _gradeService.getGradesForStudent(
       _currentStudent!.studentId,
     );
-    _semesters = await _gradeService.getSemesters(_currentStudent!.studentId);
-    _cgpa = await _gradeService.calculateCGPA(_currentStudent!.studentId);
+    _syncTerms();
+
     _courses = await _gradeService.getAllCourses();
 
     if (_semesters.isNotEmpty) {
       _selectedSemester = _semesters.last;
-      _selectedGPA = await _gradeService.calculateGPA(
-        _currentStudent!.studentId,
-        _selectedSemester,
-      );
     }
 
     await loadNotifications();
@@ -153,9 +155,12 @@ class AppProvider with ChangeNotifier {
   }
 
   Future<void> loadNotifications() async {
-    await _notificationService.initializeDemoNotifications();
-    _notifications = await _notificationService.getNotifications();
-    _unreadNotificationCount = await _notificationService.getUnreadCount();
+    final id = _currentStudent?.studentId;
+    if (id == null) return;
+    _notifications = await _notificationService.getNotifications(userId: id);
+    _unreadNotificationCount = await _notificationService.getUnreadCount(
+      userId: id,
+    );
     notifyListeners();
   }
 
@@ -165,7 +170,9 @@ class AppProvider with ChangeNotifier {
   }
 
   Future<void> markAllNotificationsAsRead() async {
-    await _notificationService.markAllAsRead();
+    await _notificationService.markAllAsRead(
+      userId: _currentStudent?.studentId,
+    );
     await loadNotifications();
   }
 
@@ -187,10 +194,7 @@ class AppProvider with ChangeNotifier {
     if (_currentStudent == null) return;
 
     _selectedSemester = semester;
-    _selectedGPA = await _gradeService.calculateGPA(
-      _currentStudent!.studentId,
-      semester,
-    );
+
     notifyListeners();
   }
 
@@ -339,38 +343,59 @@ class AppProvider with ChangeNotifier {
     }
   }
 
-  // Initialize real-time listeners
-  void initializeRealtimeListeners() {
-    if (_currentStudent == null) return;
+  final _subscriptions = <StreamSubscription<dynamic>>[];
+  void _syncTerms() {
+    _semesters = _grades.map((g) => g.semester).toSet().toList()..sort();
+    if (!_semesters.contains(_selectedSemester))
+      _selectedSemester = _semesters.lastOrNull ?? '';
+  }
 
+  void _stopListeners() {
+    for (final sub in _subscriptions) {
+      sub.cancel();
+    }
+    _subscriptions.clear();
+  }
+
+  @override
+  void dispose() {
+    _stopListeners();
+    super.dispose();
+  }
+
+  void initializeRealtimeListeners() {
+    _stopListeners();
+    if (_currentStudent == null) return;
     // Listen for student data changes
-    getStudentDataStream().listen((snapshot) {
-      if (snapshot.exists) {
-        final data = snapshot.data()!;
-        _currentStudent = Student.fromMap(data);
-        notifyListeners();
-      }
-    });
+    _subscriptions.add(
+      getStudentDataStream().listen((snapshot) {
+        if (snapshot.exists) {
+          final data = snapshot.data()!;
+          _currentStudent = Student.fromMap(data);
+          notifyListeners();
+        }
+      }),
+    );
 
     // Listen for grade changes
-    getStudentGradesStream().listen((snapshot) async {
-      _grades = await _gradeService.getGradesForStudent(
-        _currentStudent!.studentId,
-      );
-      notifyListeners();
-    });
+    _subscriptions.add(
+      getStudentGradesStream().listen((snapshot) {
+        _grades = snapshot.docs
+            .map((doc) => Grade.fromMap(doc.data()))
+            .toList();
+        _syncTerms();
+        notifyListeners();
+      }),
+    );
 
     // Listen for course changes
-    getCoursesStream().listen((snapshot) {
-      _courses = snapshot.docs
-          .map((doc) => Course.fromMap(doc.data()))
-          .toList();
-      notifyListeners();
-    });
-
-    // Check for admin updates periodically
-    Future.delayed(const Duration(minutes: 5), () {
-      checkForAdminUpdates();
-    });
+    _subscriptions.add(
+      getCoursesStream().listen((snapshot) {
+        _courses = snapshot.docs
+            .map((doc) => Course.fromMap(doc.data()))
+            .toList();
+        notifyListeners();
+      }),
+    );
   }
 }

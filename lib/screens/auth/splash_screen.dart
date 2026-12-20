@@ -26,12 +26,14 @@ class _SplashScreenState extends State<SplashScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1500),
     );
-    _fadeIn = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeIn),
-    );
-    _scale = Tween<double>(begin: 0.5, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.elasticOut),
-    );
+    _fadeIn = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeIn));
+    _scale = Tween<double>(
+      begin: 0.5,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.elasticOut));
     _controller.forward();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initializeApp();
@@ -51,8 +53,10 @@ class _SplashScreenState extends State<SplashScreen>
       MaterialPageRoute(
         builder: (_) => provider.isLoggedIn
             ? (provider.currentStudent != null
-                ? const EnhancedStudentDashboard()
-                : const AdminPanelScreen())
+                  ? const EnhancedStudentDashboard()
+                  : provider.isAdmin
+                  ? const AdminPanelScreen()
+                  : const LoginScreen())
             : const LoginScreen(),
       ),
     );
@@ -171,7 +175,7 @@ class _SplashScreenState extends State<SplashScreen>
                       SizedBox(
                         width: 36,
                         height: 36,
-                        child:                         CircularProgressIndicator(
+                        child: CircularProgressIndicator(
                           strokeWidth: 3,
                           color: Colors.white.withValues(alpha: 0.8),
                         ),
