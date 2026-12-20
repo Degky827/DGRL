@@ -7,7 +7,6 @@ import 'firebase_options.dart';
 import 'providers/app_provider.dart';
 import 'providers/theme_provider.dart';
 import 'screens/auth/splash_screen.dart';
-import 'services/local_data_setup.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,82 +15,29 @@ void main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-  } catch (e) {
-    print('Firebase initialization failed: $e');
-  }
-
-  if (const bool.fromEnvironment('USE_FIREBASE_EMULATOR') == true) {
-    try {
-      // Connect to Firestore emulator
-      FirebaseFirestore.instance.useFirestoreEmulator('localhost', 8080);
-
-      // Connect to Auth emulator
-      await FirebaseAuth.instance.useAuthEmulator('localhost', 9099);
-
-      print('Connected to Firebase emulators for local development');
-
-      // Initialize sample data for testing
-      await LocalDataSetup.initializeSampleData();
-    } catch (e) {
-      print('Failed to connect to emulators: $e');
-    }
-  }
-
-  runApp(const DGRLApp());
-}
-
-// Helper function to fix auth for a specific student (call from anywhere)
-Future<bool> fixStudentAuth(String studentId, String password) async {
-  try {
-    final firestore = FirebaseFirestore.instance;
-    final auth = FirebaseAuth.instance;
-
-    final studentDoc = await firestore
-        .collection('students')
-        .where('student_id', isEqualTo: studentId)
-        .limit(1)
-        .get();
-
-    if (studentDoc.docs.isEmpty) {
-      print('Student not found: $studentId');
-      return false;
-    }
-
-    final data = studentDoc.docs.first.data();
-    final email = data['email'] as String? ?? '';
-
-    if (email.isEmpty) {
-      print('No email for student: $studentId');
-      return false;
-    }
-
-    try {
-      final result = await auth.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
+    if (const bool.fromEnvironment('USE_FIREBASE_EMULATOR')) {
+      const host = String.fromEnvironment(
+        'EMULATOR_HOST',
+        defaultValue: 'localhost',
       );
-
-      if (result.user != null) {
-        await firestore.collection('students').doc(studentDoc.docs.first.id).update({
-          'uid': result.user!.uid,
-        });
-        print('Auth fixed for $studentId');
-        return true;
-      }
-    } on FirebaseAuthException catch (e) {
-      if (e.code == 'email-already-in-use') {
-        print('Auth already exists for $studentId');
-        return true;
-      }
-      print('Error fixing auth: $e');
-      return false;
+      FirebaseFirestore.instance.useFirestoreEmulator(host, 8080);
+      await FirebaseAuth.instance.useAuthEmulator(host, 9099);
     }
-
-    return false;
-  } catch (e) {
-    print('Error: $e');
-    return false;
+  } catch (_) {
+    runApp(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Text(
+              'Firebase unavailable. Check configuration and restart.',
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
   }
+  runApp(const DGRLApp());
 }
 
 class DGRLApp extends StatelessWidget {

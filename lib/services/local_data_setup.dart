@@ -8,9 +8,10 @@ class LocalDataSetup {
     try {
       print('Initializing sample data for local development...');
       
-      // Clear existing data (optional)
-      await clearAllData();
-      
+      if (!const bool.fromEnvironment('USE_FIREBASE_EMULATOR')) {
+        throw StateError('Demo data requires the emulator');
+      }
+
       // Add sample students
       await addSampleStudents();
       
@@ -26,22 +27,6 @@ class LocalDataSetup {
     }
   }
   
-  static Future<void> clearAllData() async {
-    final firestore = FirebaseFirestore.instance;
-    
-    // Clear collections
-    final collections = ['students', 'courses', 'grades', 'notifications'];
-    
-    for (final collection in collections) {
-      final snapshot = await firestore.collection(collection).get();
-      for (final doc in snapshot.docs) {
-        await doc.reference.delete();
-      }
-    }
-    
-    print('Cleared all existing data');
-  }
-  
   static Future<void> addSampleStudents() async {
     final firestore = FirebaseFirestore.instance;
     final students = [
@@ -50,7 +35,6 @@ class LocalDataSetup {
         studentId: 'cs_student001',
         fullName: 'Alice Chen',
         email: 'alice.chen@university.edu',
-        password: 'password123',
         phone: '+1234567890',
         age: 20,
         sex: 'Female',
@@ -62,7 +46,6 @@ class LocalDataSetup {
         studentId: 'cs_student002',
         fullName: 'Bob Williams',
         email: 'bob.williams@university.edu',
-        password: 'password123',
         phone: '+1234567891',
         age: 21,
         sex: 'Male',
@@ -74,7 +57,6 @@ class LocalDataSetup {
         studentId: 'cs_student003',
         fullName: 'Carol Martinez',
         email: 'carol.martinez@university.edu',
-        password: 'password123',
         phone: '+1234567892',
         age: 19,
         sex: 'Female',
@@ -86,7 +68,6 @@ class LocalDataSetup {
         studentId: 'cs_student004',
         fullName: 'David Kim',
         email: 'david.kim@university.edu',
-        password: 'password123',
         phone: '+1234567893',
         age: 22,
         sex: 'Male',
@@ -98,7 +79,6 @@ class LocalDataSetup {
         studentId: 'cs_student005',
         fullName: 'Emma Thompson',
         email: 'emma.thompson@university.edu',
-        password: 'password123',
         phone: '+1234567894',
         age: 20,
         sex: 'Female',
