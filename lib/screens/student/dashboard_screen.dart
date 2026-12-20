@@ -340,13 +340,13 @@ class _EnhancedStudentDashboardState extends State<EnhancedStudentDashboard> {
           const SizedBox(height: 24),
           Row(
             children: [
-              _overviewItem('GPA', provider.selectedGPA.toStringAsFixed(2), Icons.grade),
+              _overviewItem('GPA', (provider.selectedGPA?.toStringAsFixed(2)??'N/A'), Icons.grade),
               const SizedBox(width: 12),
-              _overviewItem('CGPA', provider.cgpa.toStringAsFixed(2), Icons.school),
+              _overviewItem('CGPA', (provider.cgpa?.toStringAsFixed(2)??'N/A'), Icons.school),
               const SizedBox(width: 12),
               _overviewItem('Credits', '${provider.grades.fold<int>(0, (sum, g) {
                 final c = provider.getCourseInfo(g.courseCode);
-                return sum + (c?.creditHours ?? 3);
+                return sum + (c?.creditHours ?? 0);
               })}', Icons.book),
             ],
           ),

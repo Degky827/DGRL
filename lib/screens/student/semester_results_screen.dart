@@ -100,7 +100,7 @@ class _SemesterResultsScreenState extends State<SemesterResultsScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        provider.cgpa.toStringAsFixed(2),
+                        (provider.cgpa?.toStringAsFixed(2)??'N/A'),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 36,
@@ -279,7 +279,7 @@ class _SemesterResultsScreenState extends State<SemesterResultsScreen>
                   child: Column(
                     children: [
                       Text(
-                        provider.selectedGPA.toStringAsFixed(2),
+                        (provider.selectedGPA?.toStringAsFixed(2)??'N/A'),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 26,
@@ -303,7 +303,7 @@ class _SemesterResultsScreenState extends State<SemesterResultsScreen>
                   child: Column(
                     children: [
                       Text(
-                        provider.cgpa.toStringAsFixed(2),
+                        (provider.cgpa?.toStringAsFixed(2)??'N/A'),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 26,

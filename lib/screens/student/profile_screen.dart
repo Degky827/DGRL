@@ -463,12 +463,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               Row(
                                 children: [
                                   _academicItem('GPA',
-                                      provider.selectedGPA.toStringAsFixed(2),
+                                      (provider.selectedGPA?.toStringAsFixed(2)??'N/A'),
                                       Icons.grade_rounded, AppColors.success),
                                   const SizedBox(width: 10),
                                   _academicItem(
                                       'CGPA',
-                                      provider.cgpa.toStringAsFixed(2),
+                                      (provider.cgpa?.toStringAsFixed(2)??'N/A'),
                                       Icons.school_rounded,
                                       AppColors.info),
                                   const SizedBox(width: 10),

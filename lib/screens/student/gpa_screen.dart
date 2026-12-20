@@ -6,7 +6,7 @@ import '../../constants/theme_constants.dart';
 import 'grade_breakdown_screen.dart';
 
 class CircularGPAIndicator extends StatelessWidget {
-  final double gpa;
+  final double? gpa;
   final String title;
   final String? subtitle;
   final double size;
@@ -21,7 +21,7 @@ class CircularGPAIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final progress = (gpa / 4.0).clamp(0.0, 1.0);
+    final progress = ((gpa ?? 0) / 4.0).clamp(0.0, 1.0);
     return SizedBox(
       width: size,
       height: size,
@@ -31,9 +31,7 @@ class CircularGPAIndicator extends StatelessWidget {
           SizedBox(
             width: size,
             height: size,
-            child: CustomPaint(
-              painter: _CirclePainter(progress: 0.0),
-            ),
+            child: CustomPaint(painter: _CirclePainter(progress: 0.0)),
           ),
           SizedBox(
             width: size,
@@ -46,7 +44,7 @@ class CircularGPAIndicator extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                gpa.toStringAsFixed(2),
+                (gpa?.toStringAsFixed(2) ?? 'N/A'),
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: size * 0.24,
@@ -143,8 +141,7 @@ class _GPAScreenState extends State<GPAScreen>
               color: AppColors.primary,
               child: const Row(
                 children: [
-                  Icon(Icons.calculate_rounded,
-                      color: Colors.white, size: 22),
+                  Icon(Icons.calculate_rounded, color: Colors.white, size: 22),
                   SizedBox(width: 10),
                   Text(
                     'GPA / CGPA',
@@ -166,7 +163,9 @@ class _GPAScreenState extends State<GPAScreen>
                 labelColor: Colors.white,
                 unselectedLabelColor: Colors.white60,
                 labelStyle: const TextStyle(
-                    fontWeight: FontWeight.w600, fontSize: 14),
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
                 tabs: const [
                   Tab(text: 'GPA'),
                   Tab(text: 'CGPA'),
@@ -178,10 +177,7 @@ class _GPAScreenState extends State<GPAScreen>
                 color: AppColors.background,
                 child: TabBarView(
                   controller: _tabController,
-                  children: [
-                    _buildGPATab(provider),
-                    _buildCGPATab(provider),
-                  ],
+                  children: [_buildGPATab(provider), _buildCGPATab(provider)],
                 ),
               ),
             ),
@@ -191,19 +187,8 @@ class _GPAScreenState extends State<GPAScreen>
     );
   }
 
-  double _calcGPA(List<Grade> grades, AppProvider provider) {
-    if (grades.isEmpty) return 0;
-    double pts = 0;
-    int cr = 0;
-    for (final g in grades) {
-      final c = provider.getCourseInfo(g.courseCode);
-      if (c != null) {
-        pts += Grade.gradePoint(g.letterGrade) * c.creditHours;
-        cr += c.creditHours;
-      }
-    }
-    return cr > 0 ? pts / cr : 0;
-  }
+  double? _calcGPA(List<Grade> grades, AppProvider provider) =>
+      provider.gpaFor(grades);
 
   Widget _buildGPATab(AppProvider provider) {
     final currentGPA = _calcGPA(
@@ -234,13 +219,17 @@ class _GPAScreenState extends State<GPAScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Select Semester',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+                const Text(
+                  'Select Semester',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                ),
                 const SizedBox(height: 10),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 4),
+                    horizontal: 14,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primary,
                     borderRadius: BorderRadius.circular(12),
@@ -253,8 +242,10 @@ class _GPAScreenState extends State<GPAScreen>
                     isExpanded: true,
                     dropdownColor: AppColors.primary,
                     style: const TextStyle(color: Colors.white, fontSize: 14),
-                    icon: const Icon(Icons.arrow_drop_down,
-                        color: Colors.white),
+                    icon: const Icon(
+                      Icons.arrow_drop_down,
+                      color: Colors.white,
+                    ),
                     items: provider.semesters.map((s) {
                       return DropdownMenuItem(value: s, child: Text(s));
                     }).toList(),
@@ -269,19 +260,29 @@ class _GPAScreenState extends State<GPAScreen>
           const SizedBox(height: 20),
           Row(
             children: [
-              _statCard('Credits',
-                  '${provider.getGradesForSemester(provider.selectedSemester).fold(0, (sum, g) {
-                    final c = provider.getCourseInfo(g.courseCode);
-                    return sum + (c?.creditHours ?? 0);
-                  })}',
-                  Icons.school_rounded, AppColors.info),
+              _statCard(
+                'Credits',
+                '${provider.getGradesForSemester(provider.selectedSemester).fold(0, (sum, g) {
+                  final c = provider.getCourseInfo(g.courseCode);
+                  return sum + (c?.creditHours ?? 0);
+                })}',
+                Icons.school_rounded,
+                AppColors.info,
+              ),
               const SizedBox(width: 10),
-              _statCard('GPA', currentGPA.toStringAsFixed(2),
-                  Icons.grade_rounded, AppColors.success),
+              _statCard(
+                'GPA',
+                (currentGPA?.toStringAsFixed(2) ?? 'N/A'),
+                Icons.grade_rounded,
+                AppColors.success,
+              ),
               const SizedBox(width: 10),
-              _statCard('Courses',
-                  '${provider.getGradesForSemester(provider.selectedSemester).length}',
-                  Icons.book_rounded, AppColors.warning),
+              _statCard(
+                'Courses',
+                '${provider.getGradesForSemester(provider.selectedSemester).length}',
+                Icons.book_rounded,
+                AppColors.warning,
+              ),
             ],
           ),
           const SizedBox(height: 24),
@@ -296,16 +297,16 @@ class _GPAScreenState extends State<GPAScreen>
             ],
           ),
           const SizedBox(height: 14),
-          ...provider
-              .getGradesForSemester(provider.selectedSemester)
-              .map((grade) {
+          ...provider.getGradesForSemester(provider.selectedSemester).map((
+            grade,
+          ) {
             final course = provider.getCourseInfo(grade.courseCode);
             return GestureDetector(
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => GradeBreakdownScreen(
-                      grade: grade, course: course),
+                  builder: (_) =>
+                      GradeBreakdownScreen(grade: grade, course: course),
                 ),
               ),
               child: Container(
@@ -318,21 +319,27 @@ class _GPAScreenState extends State<GPAScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(grade.courseCode,
-                              style: AppTextStyles.body),
-                          Text(course?.courseTitle ?? '',
-                              style: AppTextStyles.caption),
-                          Text('${course?.creditHours ?? 0} Credits',
-                              style: AppTextStyles.caption),
+                          Text(grade.courseCode, style: AppTextStyles.body),
+                          Text(
+                            course?.courseTitle ?? '',
+                            style: AppTextStyles.caption,
+                          ),
+                          Text(
+                            '${course?.creditHours ?? 0} Credits',
+                            style: AppTextStyles.caption,
+                          ),
                         ],
                       ),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
-                        color: AppTextStyles.gradeBgColor(grade.letterGrade)
-                            .withValues(alpha: 0.1),
+                        color: AppTextStyles.gradeBgColor(
+                          grade.letterGrade,
+                        ).withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
@@ -341,8 +348,11 @@ class _GPAScreenState extends State<GPAScreen>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Icon(Icons.chevron_right,
-                        color: AppColors.textLight, size: 20),
+                    const Icon(
+                      Icons.chevron_right,
+                      color: AppColors.textLight,
+                      size: 20,
+                    ),
                   ],
                 ),
               ),
@@ -353,8 +363,7 @@ class _GPAScreenState extends State<GPAScreen>
     );
   }
 
-  Widget _statCard(
-      String title, String value, IconData icon, Color color) {
+  Widget _statCard(String title, String value, IconData icon, Color color) {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.all(14),
@@ -363,13 +372,15 @@ class _GPAScreenState extends State<GPAScreen>
           children: [
             Icon(icon, color: color, size: 24),
             const SizedBox(height: 6),
-            Text(value,
-                style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: color)),
-            Text(title,
-                style: TextStyle(fontSize: 10, color: color)),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+            Text(title, style: TextStyle(fontSize: 10, color: color)),
           ],
         ),
       ),
@@ -395,17 +406,28 @@ class _GPAScreenState extends State<GPAScreen>
           Row(
             children: [
               _statCard(
-                  'Total Credits', '${provider.grades.fold<int>(0, (sum, g) {
-                    final c = provider.getCourseInfo(g.courseCode);
-                    return sum + (c?.creditHours ?? 3);
-                  })}',
-                  Icons.school_rounded, AppColors.info),
+                'Total Credits',
+                '${provider.grades.fold<int>(0, (sum, g) {
+                  final c = provider.getCourseInfo(g.courseCode);
+                  return sum + (c?.creditHours ?? 0);
+                })}',
+                Icons.school_rounded,
+                AppColors.info,
+              ),
               const SizedBox(width: 10),
-              _statCard('CGPA', provider.cgpa.toStringAsFixed(2),
-                  Icons.grade_rounded, AppColors.success),
+              _statCard(
+                'CGPA',
+                (provider.cgpa?.toStringAsFixed(2) ?? 'N/A'),
+                Icons.grade_rounded,
+                AppColors.success,
+              ),
               const SizedBox(width: 10),
-              _statCard('Courses', '${provider.grades.length}',
-                  Icons.book_rounded, AppColors.warning),
+              _statCard(
+                'Courses',
+                '${provider.grades.length}',
+                Icons.book_rounded,
+                AppColors.warning,
+              ),
             ],
           ),
           const SizedBox(height: 24),
@@ -418,34 +440,45 @@ class _GPAScreenState extends State<GPAScreen>
               margin: const EdgeInsets.only(bottom: 8),
               decoration: AppTheme.whiteCard,
               child: ExpansionTile(
-                tilePadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                tilePadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
                 title: Row(
                   children: [
                     Expanded(
-                      child: Text(semester,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 15)),
+                      child: Text(
+                        semester,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                        ),
+                      ),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 4),
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: _gpaColor(gpa),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        gpa.toStringAsFixed(2),
+                        (gpa?.toStringAsFixed(2) ?? 'N/A'),
                         style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13),
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
                       ),
                     ),
                   ],
                 ),
-                subtitle: Text('${grades.length} courses',
-                    style: AppTextStyles.caption),
+                subtitle: Text(
+                  '${grades.length} courses',
+                  style: AppTextStyles.caption,
+                ),
                 children: grades.map((grade) {
                   final course = provider.getCourseInfo(grade.courseCode);
                   return ListTile(
@@ -455,26 +488,38 @@ class _GPAScreenState extends State<GPAScreen>
                         color: AppColors.primary.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Text(grade.courseCode,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primary,
-                              fontSize: 10)),
+                      child: Text(
+                        grade.courseCode,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary,
+                          fontSize: 10,
+                        ),
+                      ),
                     ),
-                    title: Text(course?.courseTitle ?? '',
-                        style: const TextStyle(fontSize: 13)),
-                    subtitle: Text('${course?.creditHours ?? 0} credits',
-                        style: AppTextStyles.caption),
+                    title: Text(
+                      course?.courseTitle ?? '',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    subtitle: Text(
+                      '${course?.creditHours ?? 0} credits',
+                      style: AppTextStyles.caption,
+                    ),
                     trailing: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
-                        color: AppTextStyles.gradeBgColor(grade.letterGrade)
-                            .withValues(alpha: 0.1),
+                        color: AppTextStyles.gradeBgColor(
+                          grade.letterGrade,
+                        ).withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Text(grade.letterGrade,
-                          style: AppTextStyles.gradeColor(grade.letterGrade)),
+                      child: Text(
+                        grade.letterGrade,
+                        style: AppTextStyles.gradeColor(grade.letterGrade),
+                      ),
                     ),
                   );
                 }).toList(),
@@ -486,7 +531,8 @@ class _GPAScreenState extends State<GPAScreen>
     );
   }
 
-  Color _gpaColor(double gpa) {
+  Color _gpaColor(double? gpa) {
+    if (gpa == null) return Colors.grey;
     if (gpa >= 3.7) return AppColors.gradeA;
     if (gpa >= 3.0) return AppColors.gradeB;
     if (gpa >= 2.0) return AppColors.gradeC;
