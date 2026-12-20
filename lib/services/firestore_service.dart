@@ -1,44 +1,51 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/student.dart';
 
 class FirestoreService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
-  final CollectionReference _studentsCollection = 
-      FirebaseFirestore.instance.collection('students');
+  final CollectionReference _studentsCollection = FirebaseFirestore.instance
+      .collection('students');
 
   // Add a new student to Firestore and create Firebase Auth account
   Future<String> addStudent(Student student) async {
+    final token = await _auth.currentUser?.getIdToken();
+    if (token == null) throw StateError('Sign in as administrator');
+    final project = Firebase.app().options.projectId;
+    const host = String.fromEnvironment(
+      'EMULATOR_HOST',
+      defaultValue: 'localhost',
+    );
+    final url = const bool.fromEnvironment('USE_FIREBASE_EMULATOR')
+        ? 'http://$host:5001/$project/us-central1/createStudent'
+        : 'https://us-central1-$project.cloudfunctions.net/createStudent';
+    final response = await http
+        .post(
+          Uri.parse(url),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'data': student.toMap()}),
+        )
+        .timeout(const Duration(seconds: 45));
+    if (response.statusCode != 200)
+      throw StateError(
+        response.statusCode == 409
+            ? 'Student or email already exists'
+            : 'Student creation failed (${response.statusCode})',
+      );
     try {
-      // Create Firebase Auth user for the student
-      final userCredential = await _auth.createUserWithEmailAndPassword(
-        email: student.email,
-        password: student.password,
+      await _auth.sendPasswordResetEmail(email: student.email);
+    } on FirebaseAuthException {
+      throw StateError(
+        'Account created. Use Forgot Password to request the setup email.',
       );
-      
-      // Add student to Firestore with studentId as document ID
-      final studentWithUid = Student(
-        studentId: student.studentId,
-        fullName: student.fullName,
-        department: student.department,
-        batch: student.batch,
-        email: student.email,
-        password: student.password,
-        phone: student.phone,
-        age: student.age,
-        sex: student.sex,
-        uid: userCredential.user!.uid,
-      );
-      
-      await _studentsCollection.doc(student.studentId).set(studentWithUid.toMap());
-      return student.studentId;
-    } on FirebaseAuthException catch (e) {
-      print('Firebase Auth error adding student: $e');
-      rethrow;
-    } catch (e) {
-      print('Error adding student: $e');
-      rethrow;
     }
+    return student.studentId;
   }
 
   // Get student by student ID
@@ -48,7 +55,7 @@ class FirestoreService {
           .where('student_id', isEqualTo: studentId)
           .limit(1)
           .get();
-      
+
       if (querySnapshot.docs.isNotEmpty) {
         final doc = querySnapshot.docs.first;
         return Student.fromMap(doc.data() as Map<String, dynamic>);
@@ -74,7 +81,10 @@ class FirestoreService {
   }
 
   // Update student data by studentId (which is now the document ID)
-  Future<bool> updateStudent(String studentId, Map<String, dynamic> data) async {
+  Future<bool> updateStudent(
+    String studentId,
+    Map<String, dynamic> data,
+  ) async {
     try {
       await _studentsCollection.doc(studentId).update(data);
       return true;
@@ -113,7 +123,7 @@ class FirestoreService {
           .where('full_name', isGreaterThanOrEqualTo: query)
           .where('full_name', isLessThanOrEqualTo: '$query\uf8ff')
           .get();
-      
+
       return querySnapshot.docs
           .map((doc) => Student.fromMap(doc.data() as Map<String, dynamic>))
           .toList();
@@ -129,7 +139,7 @@ class FirestoreService {
       final querySnapshot = await _studentsCollection
           .where('department', isEqualTo: department)
           .get();
-      
+
       return querySnapshot.docs
           .map((doc) => Student.fromMap(doc.data() as Map<String, dynamic>))
           .toList();
@@ -145,7 +155,7 @@ class FirestoreService {
       final querySnapshot = await _studentsCollection
           .where('batch', isEqualTo: batch)
           .get();
-      
+
       return querySnapshot.docs
           .map((doc) => Student.fromMap(doc.data() as Map<String, dynamic>))
           .toList();

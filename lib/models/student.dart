@@ -6,7 +6,6 @@ class Student {
   final String department;
   final String batch;
   final String email;
-  final String password;
   final String? sex;
   final String? phone;
   final int? age;
@@ -19,7 +18,6 @@ class Student {
     required this.department,
     required this.batch,
     required this.email,
-    required this.password,
     this.sex,
     this.phone,
     this.age,
@@ -34,7 +32,6 @@ class Student {
       department: map['department'] ?? '',
       batch: map['batch'] ?? '',
       email: map['email'] ?? '',
-      password: map['password'] ?? '',
       sex: map['sex'],
       phone: map['phone'],
       age: map['age'] != null ? int.tryParse(map['age'].toString()) : null,
@@ -50,7 +47,6 @@ class Student {
       'department': department,
       'batch': batch,
       'email': email,
-      'password': password,
       'sex': sex,
       'phone': phone,
       'age': age,
@@ -65,7 +61,6 @@ class Student {
     String? department,
     String? batch,
     String? email,
-    String? password,
     String? sex,
     String? phone,
     int? age,
@@ -78,7 +73,6 @@ class Student {
       department: department ?? this.department,
       batch: batch ?? this.batch,
       email: email ?? this.email,
-      password: password ?? this.password,
       sex: sex ?? this.sex,
       phone: phone ?? this.phone,
       age: age ?? this.age,

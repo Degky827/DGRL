@@ -1,8 +1,9 @@
+import 'academic_store.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:excel/excel.dart' as excel_lib;
-import 'dart:io';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'validation.dart';
+import 'firestore_service.dart';
+
 import '../models/student.dart';
 import '../models/course.dart';
 import '../models/grade.dart';
@@ -22,14 +23,14 @@ class StagedStudentRow {
     required this.studentId,
     required this.fullName,
     required this.department,
-    this.batch = '2024',
+    this.batch = '',
     this.phone = '',
     this.ageStr = '',
     this.sex = '',
   });
 
   String get email => '$studentId@bdu.edu.et';
-  String get password => studentId;
+
   int? get age => int.tryParse(ageStr);
 }
 
@@ -44,13 +45,13 @@ class StagedCourseRow {
   StagedCourseRow({
     required this.courseCode,
     required this.courseTitle,
-    this.creditHoursStr = '3',
+    required this.creditHoursStr,
     required this.instructor,
     required this.semester,
     this.department = '',
   });
 
-  int get creditHours => int.tryParse(creditHoursStr) ?? 3;
+  int get creditHours => int.parse(creditHoursStr);
 }
 
 class StagedGradeRow {
@@ -70,9 +71,9 @@ class StagedGradeRow {
     required this.semester,
   });
 
-  double get midScore => double.tryParse(midStr) ?? 0;
-  double get assignmentScore => double.tryParse(assignmentStr) ?? 0;
-  double get finalScore => double.tryParse(finalStr) ?? 0;
+  double get midScore => double.parse(midStr);
+  double get assignmentScore => double.parse(assignmentStr);
+  double get finalScore => double.parse(finalStr);
 }
 
 // ─── Validation error returned during parse ────────────────────
@@ -119,13 +120,11 @@ class SubmitResult {
 // ─── Service ───────────────────────────────────────────────────
 
 class ExcelImportService {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-
   Future<PlatformFile?> pickExcelFile() async {
     final result = await FilePicker.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['xlsx', 'xls', 'csv'],
+      allowedExtensions: ['xlsx'],
+      withData: true,
       allowMultiple: false,
     );
     if (result == null || result.files.isEmpty) return null;
@@ -134,23 +133,50 @@ class ExcelImportService {
 
   // ─── PARSE (load into staging, no DB writes) ─────────────────
 
-  ParseResult<StagedStudentRow> parseStudents(String filePath) {
+  ParseResult<StagedStudentRow> parseStudents(List<int> bytes) {
     final rows = <StagedStudentRow>[];
     final errors = <StagingError>[];
     int totalRows = 0;
+    final seen = <String>{};
 
     try {
-      final bytes = File(filePath).readAsBytesSync();
       final excel = excel_lib.Excel.decodeBytes(bytes);
 
       for (final table in excel.tables.keys) {
         final sheet = excel.tables[table];
         if (sheet == null || sheet.rows.isEmpty) continue;
+        final data = sheet.rows;
+        final header = data.first;
+        final expected = ['studentid|id', 'fullname|name'];
+        if (!expected.asMap().entries.every(
+          (entry) => entry.value
+              .split('|')
+              .contains(
+                _cellStr(
+                  header,
+                  entry.key,
+                ).toLowerCase().replaceAll(RegExp('[^a-z0-9]'), ''),
+              ),
+        )) {
+          errors.add(
+            StagingError(
+              1,
+              '$table: unexpected column order. Expected ${expected.map((x) => x.split("|").first).join(", ")}',
+            ),
+          );
+          continue;
+        }
 
-        for (int i = 1; i < sheet.rows.length; i++) {
+        for (int i = 1; i < data.length; i++) {
           totalRows++;
-          final row = sheet.rows[i];
-          if (row.isEmpty || row.every((c) => c == null || c.value == null || c.value.toString().trim().isEmpty)) {
+          final row = data[i];
+          if (row.isEmpty ||
+              row.every(
+                (c) =>
+                    c == null ||
+                    c.value == null ||
+                    c.value.toString().trim().isEmpty,
+              )) {
             continue;
           }
 
@@ -162,47 +188,87 @@ class ExcelImportService {
           final ageStr = _cellStr(row, 5);
           final sex = _cellStr(row, 6);
 
-          if (fullName.isEmpty) {
-            errors.add(StagingError(i + 1, 'full_name is required'));
+          if (!validStudent(studentKey(rawId), fullName, ageStr)) {
+            errors.add(StagingError(i + 1, 'Invalid student ID, name or age'));
             continue;
           }
 
-          rawId = _normalizeStudentId(rawId);
-          rows.add(StagedStudentRow(
-            studentId: rawId,
-            fullName: fullName,
-            department: department,
-            batch: batch.isNotEmpty ? batch : '2024',
-            phone: phone,
-            ageStr: ageStr,
-            sex: sex,
-          ));
+          rawId = studentKey(rawId);
+          if (!seen.add(rawId)) {
+            errors.add(StagingError(i + 1, 'Duplicate student in $table'));
+            continue;
+          }
+          rows.add(
+            StagedStudentRow(
+              studentId: rawId,
+              fullName: fullName,
+              department: department,
+              batch: batch,
+              phone: phone,
+              ageStr: ageStr,
+              sex: sex,
+            ),
+          );
         }
       }
     } catch (e) {
+      rows.clear();
       errors.add(StagingError(0, 'File parse error: $e'));
     }
 
     return ParseResult(rows: rows, errors: errors, totalRows: totalRows);
   }
 
-  ParseResult<StagedCourseRow> parseCourses(String filePath) {
+  ParseResult<StagedCourseRow> parseCourses(List<int> bytes) {
     final rows = <StagedCourseRow>[];
     final errors = <StagingError>[];
     int totalRows = 0;
+    final seen = <String>{};
 
     try {
-      final bytes = File(filePath).readAsBytesSync();
       final excel = excel_lib.Excel.decodeBytes(bytes);
 
       for (final table in excel.tables.keys) {
         final sheet = excel.tables[table];
         if (sheet == null || sheet.rows.isEmpty) continue;
+        final data = sheet.rows;
+        final header = data.first;
+        final expected = [
+          'coursecode|code',
+          'coursetitle|title|coursename',
+          'credithours|credits',
+          'instructor',
+          'semester',
+        ];
+        if (!expected.asMap().entries.every(
+          (entry) => entry.value
+              .split('|')
+              .contains(
+                _cellStr(
+                  header,
+                  entry.key,
+                ).toLowerCase().replaceAll(RegExp('[^a-z0-9]'), ''),
+              ),
+        )) {
+          errors.add(
+            StagingError(
+              1,
+              '$table: unexpected column order. Expected ${expected.map((x) => x.split("|").first).join(", ")}',
+            ),
+          );
+          continue;
+        }
 
-        for (int i = 1; i < sheet.rows.length; i++) {
+        for (int i = 1; i < data.length; i++) {
           totalRows++;
-          final row = sheet.rows[i];
-          if (row.isEmpty || row.every((c) => c == null || c.value == null || c.value.toString().trim().isEmpty)) {
+          final row = data[i];
+          if (row.isEmpty ||
+              row.every(
+                (c) =>
+                    c == null ||
+                    c.value == null ||
+                    c.value.toString().trim().isEmpty,
+              )) {
             continue;
           }
 
@@ -213,71 +279,142 @@ class ExcelImportService {
           final semester = _cellStr(row, 4);
           final department = _cellStr(row, 5);
 
-          if (courseCode.isEmpty || courseTitle.isEmpty || instructor.isEmpty || semester.isEmpty) {
-            errors.add(StagingError(i + 1, 'course_code, course_title, instructor, semester are required'));
+          if (!validCredits(creditHoursStr) ||
+              courseCode.isEmpty ||
+              courseTitle.isEmpty ||
+              instructor.isEmpty ||
+              semester.isEmpty) {
+            errors.add(
+              StagingError(
+                i + 1,
+                'Code, title, instructor, semester and positive integer credits required',
+              ),
+            );
             continue;
           }
 
-          rows.add(StagedCourseRow(
-            courseCode: courseCode,
-            courseTitle: courseTitle,
-            creditHoursStr: creditHoursStr.isNotEmpty ? creditHoursStr : '3',
-            instructor: instructor,
-            semester: semester,
-            department: department,
-          ));
+          if (!seen.add(courseCode.toUpperCase())) {
+            errors.add(StagingError(i + 1, 'Duplicate course in $table'));
+            continue;
+          }
+          rows.add(
+            StagedCourseRow(
+              courseCode: courseCode,
+              courseTitle: courseTitle,
+              creditHoursStr: creditHoursStr,
+              instructor: instructor,
+              semester: semester,
+              department: department,
+            ),
+          );
         }
       }
     } catch (e) {
+      rows.clear();
       errors.add(StagingError(0, 'File parse error: $e'));
     }
 
     return ParseResult(rows: rows, errors: errors, totalRows: totalRows);
   }
 
-  ParseResult<StagedGradeRow> parseGrades(String filePath) {
+  ParseResult<StagedGradeRow> parseGrades(List<int> bytes) {
     final rows = <StagedGradeRow>[];
     final errors = <StagingError>[];
     int totalRows = 0;
+    final seen = <String>{};
 
     try {
-      final bytes = File(filePath).readAsBytesSync();
       final excel = excel_lib.Excel.decodeBytes(bytes);
 
       for (final table in excel.tables.keys) {
         final sheet = excel.tables[table];
         if (sheet == null || sheet.rows.isEmpty) continue;
+        final data = sheet.rows;
+        final header = data.first;
+        final expected = [
+          'studentid|id',
+          'coursecode|code',
+          'mid|midscore|midterm',
+          'assignment|assignmentscore',
+          'final|finalscore|finalexam',
+          'semester',
+        ];
+        if (!expected.asMap().entries.every(
+          (entry) => entry.value
+              .split('|')
+              .contains(
+                _cellStr(
+                  header,
+                  entry.key,
+                ).toLowerCase().replaceAll(RegExp('[^a-z0-9]'), ''),
+              ),
+        )) {
+          errors.add(
+            StagingError(
+              1,
+              '$table: unexpected column order. Expected ${expected.map((x) => x.split("|").first).join(", ")}',
+            ),
+          );
+          continue;
+        }
 
-        for (int i = 1; i < sheet.rows.length; i++) {
+        for (int i = 1; i < data.length; i++) {
           totalRows++;
-          final row = sheet.rows[i];
-          if (row.isEmpty || row.every((c) => c == null || c.value == null || c.value.toString().trim().isEmpty)) {
+          final row = data[i];
+          if (row.isEmpty ||
+              row.every(
+                (c) =>
+                    c == null ||
+                    c.value == null ||
+                    c.value.toString().trim().isEmpty,
+              )) {
             continue;
           }
 
-          final studentId = _normalizeStudentId(_cellStr(row, 0));
+          final studentId = studentKey(_cellStr(row, 0));
           final courseCode = _cellStr(row, 1);
           final midStr = _cellStr(row, 2);
           final assignmentStr = _cellStr(row, 3);
           final finalStr = _cellStr(row, 4);
           final semester = _cellStr(row, 5);
 
-          if (studentId.isEmpty || courseCode.isEmpty || semester.isEmpty) {
-            errors.add(StagingError(i + 1, 'student_id, course_code, and semester are required'));
+          if (!validStudent(studentId, "grade", "") ||
+              !validMarks(midStr, assignmentStr, finalStr) ||
+              courseCode.isEmpty ||
+              semester.isEmpty) {
+            errors.add(
+              StagingError(
+                i + 1,
+                'Check student ID, course, semester and three nonnegative marks totaling at most 100',
+              ),
+            );
             continue;
           }
 
-          rows.add(StagedGradeRow(
-            studentId: studentId,
-            courseCode: courseCode,
-            midStr: midStr.isNotEmpty ? midStr : '0',
-            assignmentStr: assignmentStr.isNotEmpty ? assignmentStr : '0',
-            finalStr: finalStr.isNotEmpty ? finalStr : '0',
-            semester: semester,
-          ));
+          if (!seen.add(
+            [
+              studentId,
+              courseCode.toUpperCase(),
+              semester.toLowerCase(),
+            ].join('\u0000'),
+          )) {
+            errors.add(StagingError(i + 1, 'Duplicate grade in $table'));
+            continue;
+          }
+          rows.add(
+            StagedGradeRow(
+              studentId: studentId,
+              courseCode: courseCode,
+              midStr: midStr,
+              assignmentStr: assignmentStr,
+              finalStr: finalStr,
+              semester: semester,
+            ),
+          );
         }
       }
     } catch (e) {
+      rows.clear();
       errors.add(StagingError(0, 'File parse error: $e'));
     }
 
@@ -290,41 +427,30 @@ class ExcelImportService {
     final errors = <String>[];
     int successCount = 0;
 
-    for (int i = 0; i < staged.length; i++) {
+    await _bounded(staged.length, (i) async {
       final s = staged[i];
       try {
-        final email = s.email;
-        final password = s.password;
-
-        UserCredential? userCred;
-        try {
-          userCred = await _auth.createUserWithEmailAndPassword(
-            email: email,
-            password: password,
-          );
-        } on FirebaseAuthException catch (e) {
-          if (e.code != 'email-already-in-use') rethrow;
-        }
-
+        s.studentId = studentKey(s.studentId);
+        if (!validStudent(s.studentId, s.fullName, s.ageStr))
+          throw FormatException('Invalid ID, name or age');
         final student = Student(
           studentId: s.studentId,
           fullName: s.fullName,
           department: s.department,
           batch: s.batch,
-          email: email,
-          password: password,
+          email: s.email,
+
           phone: s.phone.isNotEmpty ? s.phone : null,
           age: s.age,
           sex: s.sex.isNotEmpty ? s.sex : null,
-          uid: userCred?.user?.uid,
         );
 
-        await _firestore.collection('students').doc(s.studentId).set(student.toMap());
+        await FirestoreService().addStudent(student);
         successCount++;
       } catch (e) {
         errors.add('Row ${i + 1} (${s.studentId}): ${e.toString()}');
       }
-    }
+    });
 
     return SubmitResult(
       successCount: successCount,
@@ -337,7 +463,7 @@ class ExcelImportService {
     final errors = <String>[];
     int successCount = 0;
 
-    for (int i = 0; i < staged.length; i++) {
+    await _bounded(staged.length, (i) async {
       final s = staged[i];
       try {
         final course = Course(
@@ -354,12 +480,12 @@ class ExcelImportService {
           ),
         );
 
-        await _firestore.collection('courses').add(course.toMap());
+        await AcademicStore.addCourse(course);
         successCount++;
       } catch (e) {
         errors.add('Row ${i + 1} (${s.courseCode}): ${e.toString()}');
       }
-    }
+    });
 
     return SubmitResult(
       successCount: successCount,
@@ -373,28 +499,12 @@ class ExcelImportService {
     int successCount = 0;
 
     // Pre-load for cross-checks
-    final studentIds = await _loadAllStudentIds();
-    final courseCodes = await _loadAllCourseCodes();
-
-    for (int i = 0; i < staged.length; i++) {
+    await _bounded(staged.length, (i) async {
       final s = staged[i];
       try {
-        if (!studentIds.contains(s.studentId)) {
-          errors.add('Row ${i + 1} (${s.studentId}): student does not exist in database');
-          continue;
-        }
-
-        if (!courseCodes.contains(s.courseCode)) {
-          errors.add('Row ${i + 1} (${s.courseCode}): course does not exist in database');
-          continue;
-        }
-
-        final duplicate = await _hasDuplicateGrade(s.studentId, s.courseCode, s.semester);
-        if (duplicate) {
-          errors.add('Row ${i + 1}: duplicate — "${s.studentId}" already has grade for "${s.courseCode}" in "${s.semester}"');
-          continue;
-        }
-
+        s.studentId = studentKey(s.studentId);
+        if (!validMarks(s.midStr, s.assignmentStr, s.finalStr))
+          throw FormatException('Invalid marks');
         final grade = Grade.create(
           studentId: s.studentId,
           courseCode: s.courseCode,
@@ -404,12 +514,12 @@ class ExcelImportService {
           semester: s.semester,
         );
 
-        await _firestore.collection('grades').add(grade.toMap());
+        await AcademicStore.addGrade(grade);
         successCount++;
       } catch (e) {
         errors.add('Row ${i + 1}: ${e.toString()}');
       }
-    }
+    });
 
     return SubmitResult(
       successCount: successCount,
@@ -418,13 +528,18 @@ class ExcelImportService {
     );
   }
 
-  // ─── HELPERS ──────────────────────────────────────────────────
+  // Limit concurrent writes so large workbooks do not flood Firebase.
+  Future<void> _bounded(int length, Future<void> Function(int) submit) async {
+    int next = 0;
+    Future<void> worker() async {
+      while (next < length) {
+        await submit(next++);
+      }
+    }
 
-  String _normalizeStudentId(String id) {
-    final trimmed = id.trim().toLowerCase();
-    if (trimmed.startsWith('bdu')) return trimmed;
-    return 'bdu$trimmed';
+    await Future.wait(List.generate(4, (_) => worker()));
   }
+  // ─── HELPERS ──────────────────────────────────────────────────
 
   String _cellStr(List<excel_lib.Data?> row, int index) {
     if (index >= row.length) return '';
@@ -433,32 +548,5 @@ class ExcelImportService {
     final val = cell.value;
     if (val == null) return '';
     return val.toString().trim();
-  }
-
-  Future<Set<String>> _loadAllStudentIds() async {
-    final snapshot = await _firestore.collection('students').get();
-    return snapshot.docs.map((doc) {
-      final data = doc.data();
-      return (data['student_id'] as String? ?? '').toString();
-    }).toSet();
-  }
-
-  Future<Set<String>> _loadAllCourseCodes() async {
-    final snapshot = await _firestore.collection('courses').get();
-    return snapshot.docs.map((doc) {
-      final data = doc.data();
-      return (data['course_code'] as String? ?? '').toString();
-    }).toSet();
-  }
-
-  Future<bool> _hasDuplicateGrade(String studentId, String courseCode, String semester) async {
-    final snapshot = await _firestore
-        .collection('grades')
-        .where('student_id', isEqualTo: studentId)
-        .where('course_code', isEqualTo: courseCode)
-        .where('semester', isEqualTo: semester)
-        .limit(1)
-        .get();
-    return snapshot.docs.isNotEmpty;
   }
 }
