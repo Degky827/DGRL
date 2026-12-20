@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+   function admin() { return request.auth != null && request.auth.token.get('admin',false) == true; }
+   function owner(id) {
+     return request.auth != null && id is string &&
+       get(/databases/$(database)/documents/students/$(id)).data.uid == request.auth.uid;
+   }
+   match /students/{id} {
+     allow read: if admin() || (request.auth != null && resource.data.uid == request.auth.uid);
+     allow update: if (admin() || owner(id)) &&
+       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['full_name','department','batch','phone','age','sex','photo_url']) &&
+       (admin() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone','photo_url','age','sex']));
+     allow delete: if admin();
+   }
+   match /courses/{id} {
+     allow read: if request.auth != null;
+     allow create,update: if admin() && request.resource.data.credit_hours is int && request.resource.data.credit_hours > 0;
+     allow delete: if admin();
+   }
+   match /grades/{id} {
+     allow read: if admin() || owner(resource.data.student_id);
+     allow create,update: if admin() && request.resource.data.mid_score >= 0 &&
+       request.resource.data.assignment_score >= 0 && request.resource.data.final_score >= 0 &&
+       request.resource.data.total_score == request.resource.data.mid_score + request.resource.data.assignment_score + request.resource.data.final_score &&
+       request.resource.data.total_score <= 100;
+     allow delete: if admin();
+   }
+   match /notifications/{id} {
+     allow read: if admin() || owner(resource.data.userId);
+     allow create: if admin() || (owner(request.resource.data.student_id) && !('userId' in request.resource.data));
+     allow update: if admin() || (owner(resource.data.userId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']));
+     allow delete: if admin() || owner(resource.data.userId);
+   }
+   match /course_registrations/{id} {
+     allow read: if admin() || owner(resource.data.student_id);
+     allow write: if admin();
+   }
+   match /pending_updates/{id} {
+     allow read: if admin() || owner(resource.data.student_id);
+     allow write: if admin();
+   }
+ }
+}
