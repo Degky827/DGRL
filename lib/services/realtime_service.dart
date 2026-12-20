@@ -6,14 +6,8 @@ class RealtimeService {
   Stream<DocumentSnapshot<Map<String, dynamic>>> listenToStudentData(String studentId) {
     return _firestore
         .collection('students')
-        .where('student_id', isEqualTo: studentId)
-        .limit(1)
-        .snapshots()
-        .map((snapshot) => snapshot.docs.isNotEmpty ? snapshot.docs.first : null)
-        .where((doc) => doc != null)
-        .cast<DocumentSnapshot<Map<String, dynamic>>>();
+        .doc(studentId).snapshots();
   }
-
   // Listen for grade changes for a specific student
   Stream<QuerySnapshot<Map<String, dynamic>>> listenToStudentGrades(String studentId) {
     return _firestore

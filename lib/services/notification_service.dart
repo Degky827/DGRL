@@ -213,6 +213,7 @@ class NotificationService {
         );
       }).toList();
 
+      if(userId!=null)return notifications;
       // Merge with local storage notifications
       final localNotifications = await _getNotificationsLocal();
       final mergedNotifications = [...notifications, ...localNotifications];
@@ -233,7 +234,7 @@ class NotificationService {
     } catch (e) {
       print('Get notifications error: $e');
       // Fallback to local storage
-      return await _getNotificationsLocal();
+      if(userId!=null)return [];return await _getNotificationsLocal();
     }
   }
 
@@ -246,6 +247,7 @@ class NotificationService {
       
       final snapshot = await query.where('isRead', isEqualTo: false).get();
       
+      if(userId!=null)return snapshot.docs.length;
       // Count local unread notifications
       final localUnread = (await _getNotificationsLocal())
           .where((n) => !n.isRead)
@@ -253,7 +255,7 @@ class NotificationService {
       
       return snapshot.docs.length + localUnread;
     } catch (e) {
-      print('Get unread count error: $e');
+      if(userId!=null)return 0;print('Get unread count error: $e');
       // Fallback to local storage
       final notifications = await _getNotificationsLocal();
       return notifications.where((n) => !n.isRead).length;

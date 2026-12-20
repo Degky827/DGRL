@@ -1,3 +1,5 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import '../../services/auth_service.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../constants/theme_constants.dart';
@@ -37,7 +39,25 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSubmitting = true);
-    await Future.delayed(const Duration(seconds: 1));
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(
+        email: AuthService.emailFor(_idController.text),
+      );
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      if (e.code != 'user-not-found') {
+        setState(() => _isSubmitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Unable to request setup email. Try again or contact your administrator.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+    if (!mounted) return;
     setState(() {
       _isSubmitting = false;
       _isSubmitted = true;
@@ -71,7 +91,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
         child: SafeArea(
           child: FadeTransition(
             opacity: CurvedAnimation(
-                parent: _animController, curve: Curves.easeIn),
+              parent: _animController,
+              curve: Curves.easeIn,
+            ),
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -87,28 +109,32 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
                         width: 2,
                       ),
                     ),
-                    child: const Icon(Icons.lock_outline_rounded,
-                        size: 48, color: Colors.white),
+                    child: const Icon(
+                      Icons.lock_outline_rounded,
+                      size: 48,
+                      color: Colors.white,
+                    ),
                   ),
                   const SizedBox(height: 24),
-                  const Text('Reset Password',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                      )),
+                  const Text(
+                    'Reset Password',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     'Enter your University ID to request a reset',
                     style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.7), fontSize: 14),
+                      color: Colors.white.withValues(alpha: 0.7),
+                      fontSize: 14,
+                    ),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 40),
-                  if (_isSubmitted)
-                    _buildSubmitted()
-                  else
-                    _buildForm(),
+                  if (_isSubmitted) _buildSubmitted() else _buildForm(),
                 ],
               ),
             ),
@@ -140,8 +166,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
               controller: _idController,
               decoration: InputDecoration(
                 labelText: 'University ID',
-                prefixIcon: const Icon(Icons.person_outline,
-                    color: AppColors.primary),
+                prefixIcon: const Icon(
+                  Icons.person_outline,
+                  color: AppColors.primary,
+                ),
                 filled: true,
                 fillColor: Colors.grey.shade50,
                 border: OutlineInputBorder(
@@ -151,11 +179,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
                   borderSide: const BorderSide(
-                      color: AppColors.primary, width: 2),
+                    color: AppColors.primary,
+                    width: 2,
+                  ),
                 ),
               ),
-              validator: (v) =>
-                  v == null || v.isEmpty ? 'Required' : null,
+              validator: (v) => v == null || v.isEmpty ? 'Required' : null,
             ),
             const SizedBox(height: 24),
             SizedBox(
@@ -180,10 +209,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
                           color: Colors.white,
                         ),
                       )
-                    : const Text('SUBMIT REQUEST',
+                    : const Text(
+                        'SUBMIT REQUEST',
                         style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 1.2)),
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
               ),
             ),
           ],
@@ -208,19 +240,24 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
       ),
       child: Column(
         children: [
-          const Icon(Icons.check_circle_rounded,
-              color: AppColors.success, size: 64),
+          const Icon(
+            Icons.check_circle_rounded,
+            color: AppColors.success,
+            size: 64,
+          ),
           const SizedBox(height: 16),
-          const Text('Request Submitted!',
-              style: TextStyle(
-                  color: AppColors.primary,
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold)),
+          const Text(
+            'Request Submitted!',
+            style: TextStyle(
+              color: AppColors.primary,
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
           const SizedBox(height: 8),
           Text(
-            'An administrator will contact you shortly.',
-            style: TextStyle(
-                color: Colors.grey.shade600, fontSize: 14),
+            'If your account exists, check your university inbox for the setup link.',
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 24),
@@ -237,8 +274,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
                 elevation: 0,
               ),
               onPressed: _contactAdmin,
-              child: const Text('Contact Admin Directly',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
+              child: const Text(
+                'Contact Admin Directly',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
           ),
         ],

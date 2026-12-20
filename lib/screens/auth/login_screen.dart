@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'dart:convert';
+
 import 'package:firebase_core/firebase_core.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../providers/app_provider.dart';
 import '../main_screen.dart';
 import '../admin/admin_panel_screen.dart';
@@ -36,37 +36,7 @@ class _LoginScreenState extends State<LoginScreen>
     );
     _fadeIn = CurvedAnimation(parent: _animController, curve: Curves.easeInOut);
     _animController.forward();
-    // Load saved credentials if user opted to "Remember me"
-    _loadSavedCredentials();
   }
-
-  Future<void> _loadSavedCredentials() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final userJson = prefs.getString('logged_in_student');
-      if (userJson == null) return;
-      final data = jsonDecode(userJson) as Map<String, dynamic>;
-      // Admin stored as username; students have student_id or email
-      final username = data['username'] as String?;
-      final studentId = data['student_id'] as String?;
-      final email = data['email'] as String?;
-      final password = data['password'] as String?;
-      if (password != null) {
-        setState(() {
-          _rememberMe = true;
-          if (username != null) {
-            _idController.text = username;
-          } else if (studentId != null) {
-            _idController.text = studentId;
-          } else if (email != null) {
-            _idController.text = email;
-          }
-          _passwordController.text = password;
-        });
-      }
-    } catch (_) {}
-  }
-
   @override
   void dispose() {
     _idController.dispose();
