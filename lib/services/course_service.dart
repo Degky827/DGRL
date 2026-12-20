@@ -1,3 +1,4 @@
+import 'academic_store.dart';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,7 +14,7 @@ class CourseService {
   // Basic Course CRUD Operations
   Future<bool> addCourse(Course course) async {
     try {
-      await _coursesCollection.add(course.toMap());
+      await AcademicStore.addCourse(course);
       return true;
     } catch (e) {
       print('Add course error: $e');
@@ -399,7 +400,7 @@ class CourseService {
           final course = Course(
             courseCode: courseData['courseCode'] ?? courseData['_id'] ?? '',
             courseTitle: courseData['courseTitle'] ?? '',
-            creditHours: courseData['creditHours'] ?? 3,
+            creditHours: courseData['creditHours'] ?? 0,
             instructor: courseData['instructor'] ?? '',
             semester: courseData['semester'] ?? '',
             schedule: CourseSchedule(

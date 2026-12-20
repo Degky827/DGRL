@@ -1,7 +1,8 @@
+import 'academic_store.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/grade.dart';
 import '../models/course.dart';
-import '../services/course_service.dart';
+
 import 'notification_service.dart';
 
 class GradeService {
@@ -9,7 +10,7 @@ class GradeService {
       FirebaseFirestore.instance.collection('grades');
   final CollectionReference _coursesCollection = 
       FirebaseFirestore.instance.collection('courses');
-  final CourseService _courseService = CourseService();
+
 
   Future<List<Grade>> getGradesForStudent(String studentId) async {
     try {
@@ -44,7 +45,7 @@ class GradeService {
 
   Future<bool> addGrade(Grade grade) async {
     try {
-      await _gradesCollection.add(grade.toMap());
+      await AcademicStore.addGrade(grade);
       
       // Trigger notification for student
       await _notifyStudentNewGrade(grade);
@@ -92,7 +93,7 @@ class GradeService {
         semester: semester,
       );
       
-      await _gradesCollection.add(grade.toMap());
+      await AcademicStore.addGrade(grade);
       await _notifyStudentNewGrade(grade);
       return true;
     } catch (e) {
@@ -124,56 +125,6 @@ class GradeService {
     } catch (e) {
       print('Delete grade error: $e');
       return false;
-    }
-  }
-
-  Future<double> calculateGPA(String studentId, String semester) async {
-    try {
-      final allGrades = await getGradesForStudent(studentId);
-      final semesterGrades = allGrades.where((g) => g.semester == semester).toList();
-      
-      if (semesterGrades.isEmpty) return 0.0;
-      
-      double totalPoints = 0.0;
-      int totalCredits = 0;
-      
-      for (var grade in semesterGrades) {
-        final course = await _courseService.getCourse(grade.courseCode);
-        final creditHours = course?.creditHours ?? 3;
-        totalPoints += Grade.gradePoint(grade.letterGrade) * creditHours;
-        totalCredits += creditHours;
-      }
-      
-      return totalCredits > 0 ? totalPoints / totalCredits : 0.0;
-    } catch (e) {
-      print('Calculate GPA error: $e');
-      return 0.0;
-    }
-  }
-
-  Future<double> calculateCGPA(String studentId) async {
-    try {
-      final querySnapshot = await _gradesCollection
-          .where('student_id', isEqualTo: studentId)
-          .get();
-      
-      if (querySnapshot.docs.isEmpty) return 0.0;
-      
-      double totalPoints = 0.0;
-      int totalCredits = 0;
-      
-      for (var doc in querySnapshot.docs) {
-        final grade = Grade.fromMap(doc.data() as Map<String, dynamic>);
-        final course = await _courseService.getCourse(grade.courseCode);
-        final creditHours = course?.creditHours ?? 3;
-        totalPoints += Grade.gradePoint(grade.letterGrade) * creditHours;
-        totalCredits += creditHours;
-      }
-      
-      return totalCredits > 0 ? totalPoints / totalCredits : 0.0;
-    } catch (e) {
-      print('Calculate CGPA error: $e');
-      return 0.0;
     }
   }
 
@@ -228,7 +179,7 @@ class GradeService {
 
   Future<bool> addCourse(Course course) async {
     try {
-      await _coursesCollection.add(course.toMap());
+      await AcademicStore.addCourse(course);
       
       // Notify all registered students about new course
       await _notifyStudentsNewCourse(course);
