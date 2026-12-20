@@ -1,6 +1,7 @@
+import '../../services/validation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../../providers/app_provider.dart';
 import '../../constants/theme_constants.dart';
 import '../../services/firestore_service.dart';
@@ -12,6 +13,8 @@ import '../../models/course.dart';
 import '../../models/grade.dart';
 import '../../models/course_registration.dart';
 import '../auth/login_screen.dart';
+
+part 'import_dialog.dart';
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
@@ -272,40 +275,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ],
           ),
           const SizedBox(height: 32),
-          Text('Recent Activity', style: AppTextStyles.h3),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: AppTheme.whiteCard,
-            child: Column(
-              children: [
-                _activityItem(
-                  Icons.description_outlined,
-                  'Grades uploaded for Spring 2024',
-                  '12 May 2024',
-                ),
-                const Divider(height: 8),
-                _activityItem(
-                  Icons.person_outline_rounded,
-                  'New student registered',
-                  '11 May 2024',
-                ),
-                const Divider(height: 8),
-                _activityItem(
-                  Icons.edit_note_rounded,
-                  'Course updated: CS-302',
-                  '10 May 2024',
-                ),
-                const Divider(height: 8),
-                _activitySystemItem(
-                  Icons.cloud_done_outlined,
-                  'Firestore Connected',
-                  '${_students.length} students, ${_courses.length} courses',
-                  '5 May 2024',
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
@@ -407,66 +376,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _activityItem(IconData icon, String text, String time) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: Colors.blue.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: Colors.blue, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Text(text, style: AppTextStyles.body)),
-          const SizedBox(width: 8),
-          Text(time, style: AppTextStyles.caption),
-        ],
-      ),
-    );
-  }
-
-  Widget _activitySystemItem(
-    IconData icon,
-    String title,
-    String subtitle,
-    String time,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: AppColors.success.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: AppColors.success, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: AppTextStyles.body),
-                const SizedBox(height: 4),
-                Text(subtitle, style: AppTextStyles.caption),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(time, style: AppTextStyles.caption),
-        ],
       ),
     );
   }
@@ -687,7 +596,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ),
               SizedBox(height: 6),
               Text(
-                '1. Click the Add Student button on the Students tab.\n2. Fill required fields: Student ID, Full Name, Email, Password.\n3. Click Save to persist the student.',
+                '1. Click the Add Student button on the Students tab.\n2. Fill required fields: Student ID and Full Name.\n3. Click Save to persist the student.',
               ),
               SizedBox(height: 12),
               Text(
@@ -896,29 +805,29 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Widget _buildStudentsTab() {
     return Column(
       children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text('Student Records', style: AppTextStyles.h3),
-                ),
-                _smallBtn(
-                  'Import',
-                  Icons.file_upload_outlined,
-                  AppColors.success,
-                  () => _importStudents(),
-                ),
-                const SizedBox(width: 8),
-                _smallBtn(
-                  'Add',
-                  Icons.add_rounded,
-                  AppColors.info,
-                  () => _showAddStudentDialog(),
-                ),
-              ],
-            ),
+        Container(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text('Student Records', style: AppTextStyles.h3),
+              ),
+              _smallBtn(
+                'Import',
+                Icons.file_upload_outlined,
+                AppColors.success,
+                () => _importStudents(),
+              ),
+              const SizedBox(width: 8),
+              _smallBtn(
+                'Add',
+                Icons.add_rounded,
+                AppColors.info,
+                () => _showAddStudentDialog(),
+              ),
+            ],
           ),
+        ),
         Expanded(
           child: _students.isEmpty
               ? _emptyState('No students yet')
@@ -1013,7 +922,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final deptC = TextEditingController();
     final batchC = TextEditingController();
     final emailC = TextEditingController();
-    final passC = TextEditingController();
+
     final phoneC = TextEditingController();
     final ageC = TextEditingController();
     String? sex;
@@ -1029,7 +938,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           );
         }
         emailC.text = '$normalized@bdu.edu.et';
-        passC.text = normalized;
       }
     }
 
@@ -1060,14 +968,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 style: const TextStyle(color: Colors.grey),
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: passC,
-                readOnly: true,
-                obscureText: true,
-                decoration: _inputDec('Password (auto-set to Student ID)'),
-                style: const TextStyle(color: Colors.grey),
-              ),
-              const SizedBox(height: 10),
               _field(phoneC, 'Phone'),
               const SizedBox(height: 10),
               _field(ageC, 'Age', num: true),
@@ -1081,7 +981,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Student ID must start with "bdu" prefix.\nEmail & password are auto-generated from Student ID.',
+                'Student ID must start with "bdu" prefix.\nA password setup link will be sent by email.',
                 style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
               ),
             ],
@@ -1099,8 +999,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             onPressed: () async {
               final normalizedId = _normalizeStudentId(idC.text);
-              if (normalizedId.isEmpty || nameC.text.trim().isEmpty) {
-                _snack('Student ID and Full Name are required');
+              if (!validStudent(normalizedId, nameC.text, ageC.text)) {
+                _snack('Enter a valid ID, name and optional positive age');
                 return;
               }
               try {
@@ -1109,11 +1009,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     studentId: normalizedId,
                     fullName: nameC.text.trim(),
                     department: deptC.text.trim(),
-                    batch: batchC.text.trim().isNotEmpty
-                        ? batchC.text.trim()
-                        : '2024',
+                    batch: batchC.text.trim(),
                     email: '$normalizedId@bdu.edu.et',
-                    password: normalizedId,
+
                     phone: phoneC.text.trim().isNotEmpty
                         ? phoneC.text.trim()
                         : null,
@@ -1158,7 +1056,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               const SizedBox(height: 10),
               _field(batchC, 'Batch*'),
               const SizedBox(height: 10),
-              _field(emailC, 'Email*'),
+              TextField(
+                controller: emailC,
+                readOnly: true,
+                decoration: _inputDec('Account email'),
+              ),
               const SizedBox(height: 10),
               _field(phoneC, 'Phone'),
               const SizedBox(height: 10),
@@ -1186,15 +1088,27 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
-              await _firestoreService.updateStudent(s.studentId, {
-                'full_name': nameC.text,
-                'department': deptC.text,
-                'batch': batchC.text,
-                'email': emailC.text,
-                'phone': phoneC.text,
-                'age': int.tryParse(ageC.text),
-                'sex': sex,
-              });
+              if (!validStudent(s.studentId, nameC.text, ageC.text) ||
+                  emailC.text.trim() != s.email) {
+                _snack(
+                  'Check name and age. Account email cannot be changed here.',
+                );
+                return;
+              }
+              final updated = await _firestoreService
+                  .updateStudent(s.studentId, {
+                    'full_name': nameC.text,
+                    'department': deptC.text,
+                    'batch': batchC.text,
+                    'email': emailC.text,
+                    'phone': phoneC.text,
+                    'age': int.tryParse(ageC.text),
+                    'sex': sex,
+                  });
+              if (!updated) {
+                _snack('Update failed');
+                return;
+              }
               Navigator.pop(ctx);
               await _loadStudents();
               _snack('Student updated', ok: true);
@@ -1392,7 +1306,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
-              if (codeC.text.isEmpty ||
+              if (!validCredits(creditsC.text) ||
+                  codeC.text.trim().isEmpty ||
                   titleC.text.isEmpty ||
                   instrC.text.isEmpty ||
                   semC.text.isEmpty) {
@@ -1403,7 +1318,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 Course(
                   courseCode: codeC.text,
                   courseTitle: titleC.text,
-                  creditHours: int.tryParse(creditsC.text) ?? 3,
+                  creditHours: int.parse(creditsC.text),
                   instructor: instrC.text,
                   semester: semC.text,
                   department: deptC.text,
@@ -1418,8 +1333,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               if (ok) {
                 await _loadCourses();
                 if (mounted) {
-                  Provider.of<AppProvider>(context, listen: false)
-                      .refreshStudentData();
+                  Provider.of<AppProvider>(
+                    context,
+                    listen: false,
+                  ).refreshStudentData();
                 }
                 _snack('Course added', ok: true);
               } else {
@@ -1474,13 +1391,19 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
-              if (docId != null) {
-                await _courseService.updateCourse(
+              if (docId == null ||
+                  !validCredits(creditsC.text) ||
+                  [titleC, instrC, semC].any((x) => x.text.trim().isEmpty)) {
+                _snack('Enter required fields and positive integer credits');
+                return;
+              }
+              {
+                final updated = await _courseService.updateCourse(
                   docId,
                   Course(
                     courseCode: c.courseCode,
                     courseTitle: titleC.text,
-                    creditHours: int.tryParse(creditsC.text) ?? 3,
+                    creditHours: int.parse(creditsC.text),
                     instructor: instrC.text,
                     semester: semC.text,
                     department: deptC.text,
@@ -1493,13 +1416,19 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     building: c.building,
                   ),
                 );
+                if (!updated) {
+                  _snack('Course update failed');
+                  return;
+                }
               }
               _snack('Course updated', ok: true);
               Navigator.pop(ctx);
               await _loadCourses();
               if (mounted) {
-                Provider.of<AppProvider>(context, listen: false)
-                    .refreshStudentData();
+                Provider.of<AppProvider>(
+                  context,
+                  listen: false,
+                ).refreshStudentData();
               }
             },
             child: const Text('Update'),
@@ -1533,8 +1462,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               Navigator.pop(ctx);
               await _loadCourses();
               if (mounted) {
-                Provider.of<AppProvider>(context, listen: false)
-                    .refreshStudentData();
+                Provider.of<AppProvider>(
+                  context,
+                  listen: false,
+                ).refreshStudentData();
               }
             },
             child: const Text('Delete', style: TextStyle(color: Colors.white)),
@@ -1754,7 +1685,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 ),
                 onPressed: () async {
                   final sid = _normalizeStudentId(studentC.text);
-                  final ccode = courseC.text.trim();
+                  final ccode = courseC.text.trim().toUpperCase();
                   final sem = semC.text.trim();
 
                   if (sid.isEmpty || ccode.isEmpty || sem.isEmpty) {
@@ -1762,38 +1693,24 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     return;
                   }
 
-                  // Cross-check student exists
-                  final sExists = await _studentExists(sid);
-                  if (!sExists) {
-                    _snack('Student "$sid" not found in database');
+                  if (!validMarks(midC.text, assignC.text, finalC.text)) {
+                    _snack(
+                      'Enter all marks. Scores must be nonnegative and total at most 100.',
+                    );
                     return;
                   }
-
-                  // Cross-check course exists
-                  final cExists = await _courseExists(ccode);
-                  if (!cExists) {
-                    _snack('Course "$ccode" not found in database');
-                    return;
-                  }
-
-                  // Prevent duplicate
-                  final dup = await _hasDuplicateGrade(sid, ccode, sem);
-                  if (dup) {
-                    _snack('Duplicate: "$sid" already has a grade for "$ccode" in "$sem"');
-                    return;
-                  }
-
                   final grade = Grade.create(
                     studentId: sid,
                     courseCode: ccode,
-                    midScore: double.tryParse(midC.text) ?? 0,
-                    assignmentScore: double.tryParse(assignC.text) ?? 0,
-                    finalScore: double.tryParse(finalC.text) ?? 0,
+                    midScore: double.parse(midC.text),
+                    assignmentScore: double.parse(assignC.text),
+                    finalScore: double.parse(finalC.text),
                     semester: sem,
                   );
                   final ok = await _gradeService.addGrade(grade);
-                  Navigator.pop(ctx);
+                  if (!ctx.mounted) return;
                   if (ok) {
+                    Navigator.pop(ctx);
                     await _loadGrades();
                     _snack('Grade added', ok: true);
                     if (mounted) {
@@ -1803,7 +1720,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       ).refreshStudentData();
                     }
                   } else {
-                    _snack('Failed to add grade');
+                    _snack(
+                      'Grade not saved. Check the student, course and duplicate grades.',
+                    );
                   }
                 },
                 child: const Text('Save'),
@@ -1996,380 +1915,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   // ─── VALIDATION HELPERS ────────────────────────────────────
 
-  String _normalizeStudentId(String id) {
-    final trimmed = id.trim().toLowerCase();
-    if (trimmed.startsWith('bdu')) return trimmed;
-    return 'bdu$trimmed';
-  }
-
-  Future<bool> _studentExists(String studentId) async {
-    try {
-      final s = await _firestoreService.getStudentById(studentId);
-      return s != null;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<bool> _courseExists(String courseCode) async {
-    try {
-      final c = await _courseService.getCourse(courseCode);
-      return c != null;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<bool> _hasDuplicateGrade(
-      String studentId, String courseCode, String semester) async {
-    try {
-      final snapshot = await FirebaseFirestore.instance
-          .collection('grades')
-          .where('student_id', isEqualTo: studentId)
-          .where('course_code', isEqualTo: courseCode)
-          .where('semester', isEqualTo: semester)
-          .limit(1)
-          .get();
-      return snapshot.docs.isNotEmpty;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  // ─── EXCEL IMPORT (staging preview then submit) ─────────────
-
-  /// Called from More tab — asks user which type to import
-  Future<void> _showImportDialog() async {
-    final importType = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Import from Excel'),
-        content: const Text('Select the type of data to import:'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'students'),
-            child: const Text('Students'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'courses'),
-            child: const Text('Courses'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'grades'),
-            child: const Text('Grades'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
-    );
-
-    if (importType == null) return;
-    await _runImport(importType);
-  }
-
-  /// Direct import from Students tab
-  Future<void> _importStudents() => _runImport('students');
-
-  /// Direct import from Courses tab
-  Future<void> _importCourses() => _runImport('courses');
-
-  /// Direct import from Grades tab
-  Future<void> _importGrades() => _runImport('grades');
-
-  Future<void> _runImport(String importType) async {
-    if (!mounted) return;
-
-    final service = ExcelImportService();
-    final file = await service.pickExcelFile();
-    if (file == null || file.path == null) return;
-
-    if (!mounted) return;
-    _snack('Parsing file...');
-
-    // Parse into staging rows (no DB writes yet)
-    ParseResult? parseResult;
-    try {
-      parseResult = switch (importType) {
-        'students' => service.parseStudents(file.path!),
-        'courses' => service.parseCourses(file.path!),
-        'grades' => service.parseGrades(file.path!),
-        _ => null,
-      };
-    } catch (e) {
-      _snack('Parse failed: $e');
-      return;
-    }
-
-    if (parseResult == null || !mounted) return;
-
-    if (parseResult.rows.isEmpty) {
-      _snack('No valid rows found in file');
-      return;
-    }
-
-    // Show staging preview dialog
-    final confirmed = await _showStagingPreviewDialog(
-      importType: importType,
-      parseResult: parseResult,
-      service: service,
-    );
-
-    if (confirmed == true && mounted) {
-      await _loadAll();
-    }
-  }
-
-  Future<bool?> _showStagingPreviewDialog({
-    required String importType,
-    required ParseResult parseResult,
-    required ExcelImportService service,
-  }) {
-    final rowsNotifier = ValueNotifier<List<dynamic>>(List.from(parseResult.rows));
-
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        bool submitting = false;
-
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            final rows = rowsNotifier.value;
-
-            return AlertDialog(
-              title: Text('Preview: ${importType[0].toUpperCase()}${importType.substring(1)} Import'),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${rows.length} rows loaded from file'),
-                    if (parseResult.errors.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      const Text('Parse warnings:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                      ...parseResult.errors.map(
-                        (e) => Text('Row ${e.row}: ${e.message}', style: const TextStyle(fontSize: 11, color: Colors.orange)),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    const Text('Editable preview:', style: TextStyle(fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 4),
-                    Expanded(
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: rows.length.clamp(0, 50),
-                        itemBuilder: (context, i) {
-                          final row = rows[i];
-                          return _buildEditableRow(importType, row, i);
-                        },
-                      ),
-                    ),
-                    if (rows.length > 50)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text('Showing first 50 of ${rows.length} rows', style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                      ),
-                    if (submitting)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: LinearProgressIndicator(),
-                      ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: submitting ? null : () => Navigator.pop(ctx, false),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: submitting
-                      ? null
-                      : () async {
-                          setDialogState(() => submitting = true);
-                          SubmitResult result;
-                          try {
-                            result = switch (importType) {
-                              'students' => await service.submitStudents(
-                                  rowsNotifier.value.cast<StagedStudentRow>(),
-                                ),
-                              'courses' => await service.submitCourses(
-                                  rowsNotifier.value.cast<StagedCourseRow>(),
-                                ),
-                              'grades' => await service.submitGrades(
-                                  rowsNotifier.value.cast<StagedGradeRow>(),
-                                ),
-                              _ => SubmitResult(
-                                  successCount: 0,
-                                  errorCount: 0,
-                                  errors: ['Invalid type'],
-                                ),
-                            };
-                          } catch (e) {
-                            setDialogState(() => submitting = false);
-                            if (ctx.mounted) {
-                              ScaffoldMessenger.of(ctx).showSnackBar(
-                                SnackBar(
-                                  content: Text('Submit failed: $e'),
-                                  backgroundColor: AppColors.error,
-                                ),
-                              );
-                            }
-                            return;
-                          }
-
-                          if (!ctx.mounted) return;
-                          Navigator.pop(ctx, true);
-
-                          // Show result dialog
-                          showDialog(
-                            context: ctx,
-                            builder: (rctx) => AlertDialog(
-                              title: Text(
-                                result.hasErrors
-                                    ? 'Completed with Errors'
-                                    : 'Import Successful',
-                              ),
-                              content: SizedBox(
-                                width: double.maxFinite,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('Submitted: ${result.successCount}'),
-                                    Text('Errors: ${result.errorCount}'),
-                                    if (result.hasErrors) ...[
-                                      const SizedBox(height: 12),
-                                      const Text('Errors:', style: TextStyle(fontWeight: FontWeight.bold)),
-                                      const SizedBox(height: 4),
-                                      ...result.errors.map(
-                                        (e) => Text(e, style: const TextStyle(fontSize: 11, color: Colors.red)),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(rctx),
-                                  child: const Text('OK'),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                  child: const Text('Submit'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildEditableRow(String importType, dynamic row, int index) {
-    // Controllers are stored per row instance
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 28,
-            child: Text(
-              '${index + 1}.',
-              style: const TextStyle(fontSize: 11, color: Colors.grey),
-            ),
-          ),
-          Expanded(
-            child: switch (importType) {
-              'students' => _studentRowPreview(row as StagedStudentRow),
-              'courses' => _courseRowPreview(row as StagedCourseRow),
-              'grades' => _gradeRowPreview(row as StagedGradeRow),
-              _ => const SizedBox.shrink(),
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _studentRowPreview(StagedStudentRow s) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          _previewField(s.studentId, 90),
-          _previewField(s.fullName, 120),
-          _previewField(s.department, 100),
-          _previewField(s.batch, 50),
-          _previewField(s.phone, 100),
-          _previewField(s.ageStr, 40),
-          _previewField(s.sex, 60),
-        ],
-      ),
-    );
-  }
-
-  Widget _courseRowPreview(StagedCourseRow c) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          _previewField(c.courseCode, 90),
-          _previewField(c.courseTitle, 120),
-          _previewField(c.creditHoursStr, 40),
-          _previewField(c.instructor, 100),
-          _previewField(c.semester, 80),
-          _previewField(c.department, 100),
-        ],
-      ),
-    );
-  }
-
-  Widget _gradeRowPreview(StagedGradeRow g) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          _previewField(g.studentId, 90),
-          _previewField(g.courseCode, 90),
-          _previewField(g.midStr, 40),
-          _previewField(g.assignmentStr, 40),
-          _previewField(g.finalStr, 40),
-          _previewField(g.semester, 80),
-        ],
-      ),
-    );
-  }
-
-  Widget _previewField(String value, double width) {
-    return Container(
-      width: width,
-      margin: const EdgeInsets.only(right: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: Colors.grey.shade300),
-      ),
-      child: Text(
-        value,
-        style: const TextStyle(fontSize: 11),
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
-  }
-
-  // ─── HELPERS ────────────────────────────────────────────────
-
+  String _normalizeStudentId(String id) => studentKey(id);
   Widget _field(
     TextEditingController c,
     String label, {
