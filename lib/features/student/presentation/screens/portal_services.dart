@@ -184,6 +184,8 @@ class _ServiceState extends ConsumerState<_Services> {
     ValueChanged<String> change,
   ) => DropdownButton<String>(
     isExpanded: true,
+    dropdownColor: Colors.white,
+    style: const TextStyle(color: ink, fontSize: 14),
     value: items.contains(value) ? value : '',
     items: [
       for (final s in {'', ...items})

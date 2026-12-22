@@ -358,10 +358,9 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
                 context,
                 MaterialPageRoute(
                   builder: (_) => AcademicReports(
-                    semesters: [
-                      ..._courseTerms,
-                      ..._settings.values.map((s) => s['name'] as String),
-                    ],
+                    semesters: semesterCatalog(_courseTerms, _settings)
+                        .values
+                        .toList(),
                   ),
                 ),
               ),

@@ -78,6 +78,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(
+        path: '/',
+        redirect: (_, _) => AppRoutes.splash,
+      ),
+      GoRoute(
         path: AppRoutes.splash,
         builder: (_, _) => const SplashScreen(),
       ),

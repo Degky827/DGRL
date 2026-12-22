@@ -40,5 +40,8 @@ Map<String, String> semesterCatalog(
   for (final name in courses)
     if (semesterKey(name).isNotEmpty) semesterKey(name): semesterName(name),
   for (final entry in settings.entries)
-    entry.key: entry.value['name'] as String,
+    if (entry.value is Map && entry.value['name'] is String)
+      entry.key: entry.value['name'] as String
+    else if (semesterKey(entry.key).isNotEmpty)
+      entry.key: semesterName(entry.key),
 };
