@@ -1,0 +1,99 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+   function admin() { return request.auth != null && request.auth.token.get('admin',false) == true; }
+   function owner(id) {
+     return request.auth != null && id is string &&
+       get(/databases/$(database)/documents/students/$(id)).data.uid == request.auth.uid;
+   }
+   function submittedByOwner() {
+     return owner(request.resource.data.student_id) && request.resource.data.created == request.time;
+   }
+   function member(code) {
+     return request.auth != null && exists(/databases/$(database)/documents/course_channels/$(code)/members/$(request.auth.uid));
+   }
+   function validMessage() {
+     return submittedByOwner() && request.resource.data.message is string &&
+       request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 2000;
+   }
+   match /academic_settings/semesters {
+     allow get: if request.auth != null;
+     allow create, update: if admin();
+   }
+   match /{feed}/{key} {
+     allow read: if feed in ['academic_events','clearance_requirements','announcements'] && request.auth != null;
+     allow write: if feed in ['academic_events','clearance_requirements','announcements','attendance','clearance_requests','direct_messages','course_messages'] && admin();
+     allow read: if feed in ['attendance','clearance_requests','direct_messages'] && (admin() || owner(resource.data.student_id));
+   }
+   match /clearance_requests/{key} {
+     allow create: if submittedByOwner() && request.resource.data.status == 'pending' &&
+       request.resource.data.department is string && request.resource.data.department.size() > 0 &&
+       request.resource.data.department in ['Library','Laboratory','Finance','Department','Hostel','Sports','Registrar','Other'] &&
+       request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120 &&
+       request.resource.data.message is string && request.resource.data.message.size() <= 2000 &&
+       request.resource.data.keys().hasOnly(['created','student_id','department','status','title','message']);
+   }
+   match /direct_messages/{key} {
+     allow create: if validMessage() && request.resource.data.keys().hasOnly(['created','student_id','message']);
+   }
+   match /course_channels/{code}/members/{uid} {
+     allow read,write: if admin();
+   }
+   match /course_messages/{key} {
+     allow read: if admin() || member(resource.data.channel);
+     allow create: if validMessage() && member(request.resource.data.channel) &&
+       request.resource.data.keys().hasOnly(['created','student_id','channel','message']);
+   }
+   match /conversations/{room} {
+     allow read: if admin() || (request.auth != null && request.auth.uid in resource.data.members);
+     allow write: if admin();
+   }
+   function participant(room) {
+     return request.auth != null && request.auth.uid in get(/databases/$(database)/documents/conversations/$(room)).data.members;
+   }
+   match /conversation_messages/{key} {
+     allow read: if participant(resource.data.channel);
+     allow create: if participant(request.resource.data.channel) && validMessage() &&
+       request.resource.data.keys().hasOnly(['student_id','created','message','channel']);
+   }
+   match /students/{id}/read_receipts/{key} {
+     allow read: if owner(id);
+     allow create,update: if owner(id) && request.resource.data.keys().hasOnly(['readAt']) &&
+       request.resource.data.readAt == request.time;
+   }
+   match /students/{id} {
+     allow read: if admin() || (request.auth != null && resource.data.uid == request.auth.uid);
+     allow update: if (admin() || owner(id)) &&
+       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['full_name','department','batch','phone','age','sex','photo_url']) &&
+       (admin() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone','photo_url','age','sex']));
+     allow delete: if admin();
+   }
+   match /courses/{id} {
+     allow read: if request.auth != null;
+     allow create,update: if admin() && request.resource.data.credit_hours is int && request.resource.data.credit_hours > 0;
+     allow delete: if admin();
+   }
+   match /grades/{id} {
+     allow read: if admin() || owner(resource.data.student_id);
+     allow create,update: if admin() && request.resource.data.mid_score >= 0 &&
+       request.resource.data.assignment_score >= 0 && request.resource.data.final_score >= 0 &&
+       request.resource.data.total_score == request.resource.data.mid_score + request.resource.data.assignment_score + request.resource.data.final_score &&
+       request.resource.data.total_score <= 100;
+     allow delete: if admin();
+   }
+   match /notifications/{id} {
+     allow read: if admin() || owner(resource.data.userId);
+     allow create: if admin() || (owner(request.resource.data.student_id) && !('userId' in request.resource.data));
+     allow update: if admin() || (owner(resource.data.userId) && request.resource.data.isRead is bool && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']));
+     allow delete: if admin() || owner(resource.data.userId);
+   }
+   match /course_registrations/{id} {
+     allow read: if admin() || owner(resource.data.student_id);
+     allow write: if admin();
+   }
+   match /pending_updates/{id} {
+     allow read: if admin() || owner(resource.data.student_id);
+     allow write: if admin();
+   }
+ }
+}

@@ -1,0 +1,13 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /profile_pictures/{uid}/{file} {
+      function self() { return request.auth != null && request.auth.uid == uid; }
+      allow get: if self() || (request.auth != null && request.auth.token.get('admin',false) == true);
+      allow create, update: if self() && request.resource.size > 0 &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if self();
+    }
+  }
+}
