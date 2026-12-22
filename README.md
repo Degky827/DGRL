@@ -1,225 +1,138 @@
-# Digital Grade-Report Locker (DGRL)
+<p align="center">
+  <img src="assets/images/dgrl_logo.png" alt="DGRL Logo" width="88" />
+</p>
 
-A secure, mobile-based academic result management system built with **Flutter** and **Firebase**. Students can view grades, calculate GPA/CGPA, manage profiles, and receive notifications. Administrators manage students, courses, and grades through an admin panel.
+<h1 align="center">Digital Grade-Report Locker (DGRL)</h1>
+
+<p align="center">
+  A secure, multi-platform academic result management and transcript portal built with <strong>Flutter</strong>, <strong>Riverpod</strong>, <strong>GoRouter</strong>, and <strong>Firebase</strong>.
+</p>
+
+---
+
+## Overview
+
+**DGRL** streamlines academic record management for universities and colleges. Students can securely view semester results, monitor credit-weighted GPA/CGPA analytics, request course registrations and clearances, and export official PDF transcripts. Administrators manage student provisioning, courses, grades, bulk Excel imports, and student services through a role-protected dashboard.
+
+---
 
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | Flutter (Dart) — Material Design 3 |
-| State Management | Provider |
-| Backend | Firebase (Firestore, Auth, Storage) |
-| Authentication | Firebase Authentication (email/password) |
-| Database | Cloud Firestore (NoSQL) |
-| File Storage | Firebase Storage |
-| Local Storage | SharedPreferences |
-| Charts | fl_chart |
-| PDF | pdf + printing |
+| **Frontend** | Flutter (Material Design 3) — Android, iOS, Web, Windows, macOS, Linux |
+| **State Management** | Riverpod (`flutter_riverpod`) |
+| **Navigation & Guards** | GoRouter (`go_router`) with reactive auth & role redirects |
+| **Authentication** | Firebase Authentication (email/password, custom claims, server-verified student linkage) |
+| **Database** | Cloud Firestore with strict role/ownership security rules & real-time listeners |
+| **Backend Functions** | Firebase Cloud Functions v2 (`cloud_functions` + Node 22) |
+| **File Storage** | Firebase Storage (5 MB profile image rules) |
+| **Charts & Reporting** | `fl_chart`, `pdf`, `printing`, `excel` |
+| **Local Persistence** | `shared_preferences` |
 
-## Features
+---
 
-- **Student Management** — Add, edit, delete students with profile fields (name, department, batch, email, phone, age, sex, photo)
-- **Course Management** — Manage courses with code, title, credit hours, instructor, semester, schedule, capacity
-- **Grade Management** — Add/update/delete grades with automatic letter grade calculation (A+ through F), GPA per semester, CGPA overall
-- **Admin Panel** — Full CRUD dashboard with real-time data, analytics, and grade statistics
-- **Student Dashboard** — View grades by semester with GPA/CGPA visualization charts
-- **Authentication** — Firebase Auth with email/password; local session persistence; admin login
-- **PDF Export** — Generate, print, and share grade reports as PDFs
-- **Notifications** — In-app notifications for grade posting, course registration, system updates
-- **Dark Mode** — Theme toggle persisted via SharedPreferences
-- **Profile Management** — Edit profile, upload photo via image_picker
-- **Offline Support** — Offline data caching
-- **Real-time Sync** — Firestore real-time listeners for live data updates
-- **Multi-platform** — Android, iOS, Web, Windows, macOS, Linux
+## Key Features
 
-## Prerequisites
+### Student Portal
+- **Dashboard & Analytics** — Real-time overview of enrolled courses, semester GPA, cumulative CGPA, and performance charts.
+- **Semester Results & Breakdown** — Detailed assessment breakdown (mid-term, assignment, final exam, letter grade, quality points).
+- **PDF Transcript Export** — Generate, print, download, and share single-semester or full-history academic transcripts.
+- **Academic Services** — Course registration requests, clearance requests, academic calendar, attendance tracking, and in-app messaging.
+- **Profile & Security** — Profile editing, photo uploads (`image_picker`), password updates, and dark/light theme persistence.
 
-- Flutter SDK >=3.38.4 (Dart >=3.11.0)
-- Firebase project configured (project: `grade-2f7fc`)
-- Android Studio / Xcode for platform builds
-- Firebase CLI (for local emulator development)
+### Admin Panel
+- **Secure Student Provisioning** — Server-side `createStudent` Cloud Function creating Firebase Auth accounts and `students/{id}` records atomically.
+- **Course & Grade Management** — Full CRUD with deterministic IDs, credit-hour validation, and additive score bounds (`<= 100`).
+- **Bulk Excel Import** — `.xlsx` import staging, row-level validation, and duplicate detection for students, courses, and grades.
+- **Student Services & Reports** — Review course registration and clearance requests, publish announcements/events, record attendance, and view grade distribution reports.
+
+---
+
+## Project Architecture
+
+The codebase follows a **feature-first** structure under `lib/`:
+
+```text
+lib/
+├── main.dart                          # Bootstrap & ProviderScope
+├── firebase_options.dart              # Firebase platform configuration
+├── app/
+│   ├── app.dart                       # DGRLApp (MaterialApp.router + theme)
+│   └── router/
+│       └── app_router.dart            # GoRouter with reactive auth/role guards
+├── core/
+│   ├── config/                        # Compile-time env config & Firebase/Emulator init
+│   ├── theme/                         # AppColors, AppTheme, ThemeNotifier
+│   └── utils/                         # Validation, logging, platform emulator helpers
+└── features/
+    ├── auth/                          # AuthRepository, authSessionProvider, Login/Splash/ForgotPassword
+    ├── student/                       # Domain models, Firestore/Functions repositories, StudentPortalNotifier, Dashboard/GPA/Profile
+    ├── admin/                         # Excel import, local emulator seeding, AdminPanel & StudentServices
+    ├── notifications/                 # NotificationService & NotificationScreen
+    └── pdf/                           # Transcript generator, web/native report export, PdfExportScreen
+```
+
+---
 
 ## Getting Started
 
+### Prerequisites
+- **Flutter SDK** `>= 3.41.0` (Dart `^3.11.0`)
+- **Node.js** `22` (for Cloud Functions & release checks)
+- **Firebase CLI** & **Java JDK 11+** (for local Firebase Emulators)
+
 ### 1. Install Dependencies
 
-```bash
-flutter pub get
+```sh
+flutter pub get --enforce-lockfile
+npm ci --prefix functions
 ```
 
-### 2. Configure Firebase
+### 2. Run the App
 
-A `firebase_options.dart` file is already generated for this project. If you need to use your own Firebase project, run:
+**Connected to live Firebase (`grade-2f7fc`):**
 
-```bash
-dart run flutterfire_cli configure
-```
-
-### 3. Run the App
-
-**Production mode (live Firebase):**
-
-```bash
+```sh
 flutter run
 ```
 
-**Development mode (local Firebase emulators):**
+**Connected to local Firebase Emulators:**
 
-```bash
+```sh
+# Start Auth, Firestore, Functions, and Storage emulators
+firebase emulators:start --only auth,firestore,functions,storage
+
+# Run Flutter against local emulators
 flutter run --dart-define=USE_FIREBASE_EMULATOR=true
 ```
 
-## Local Development with Firebase Emulators
+> On Android emulators, pass `--dart-define=EMULATOR_HOST=10.0.2.2`.
+> Optional compile-time defines: `--dart-define=ADMIN_EMAIL=...` and `--dart-define=SUPPORT_EMAIL=...`.
 
-Develop completely offline using Firebase local emulators.
+---
 
-### Quick Setup
+## Verification & Release Checks
 
-```bash
-# Install Firebase CLI
-npm install -g firebase-tools
+Run static analysis, Flutter tests, Cloud Functions validation tests, and emulator rule checks:
 
-# Install Java JDK 11+ (required for emulators)
-
-# Start emulators with sample data
-firebase emulators:start --import=./sample_data
-
-# Run app
-flutter run --dart-define=USE_FIREBASE_EMULATOR=true
+```sh
+dart analyze lib test
+flutter test --no-pub
+node --test functions/validation.test.cjs
+firebase emulators:exec --project demo-dgrl --only auth,firestore "node functions/check.cjs"
 ```
 
-The app auto-detects the `USE_FIREBASE_EMULATOR` flag and connects to emulators at:
+For web release builds and static bundle verification:
 
-| Service | URL |
-|---|---|
-| Firestore | http://localhost:8080 |
-| Auth | http://localhost:9099 |
-| Storage | http://localhost:9199 |
-| Functions | http://localhost:5001 |
-| Emulator UI | http://localhost:4000 |
-
-### Sample Data
-
-When running with emulators, sample data is loaded automatically:
-
-- **5 Computer Science students** with profiles and photos
-- **7 CS courses** (CS101–CS401) with instructors and credit hours
-- **35 grades** — all students enrolled in all courses for Fall 2025
-- **Sample notifications**
-
-### Test Accounts (local emulator mode only — any password works)
-
-| Email | Password |
-|---|---|
-| alice.chen@university.edu | any |
-| bob.williams@university.edu | any |
-| carol.martinez@university.edu | any |
-| david.kim@university.edu | any |
-| emma.thompson@university.edu | any |
-
-### Admin Credentials
-
-| Username | Password |
-|---|---|
-| ADMIN | ADMIN123 |
-
-## Building for Production
-
-```bash
-# Android APK
-flutter build apk
-
-# Android App Bundle
-flutter build appbundle
-
-# iOS
-flutter build ios
-
-# Web
-flutter build web
-
-# Windows
-flutter build windows
-
-# macOS
-flutter build macos
-
-# Linux
-flutter build linux
+```sh
+flutter build web --release --no-pub --output=build/release-web
+node tool/check-release.cjs
 ```
 
-## Code Quality
+See [ROLLOUT.md](ROLLOUT.md) for production deployment, custom claim setup, and security checklist details.
 
-```bash
-# Analyze code
-flutter analyze
-
-# Run tests (when available)
-flutter test
-```
-
-## Project Structure
-
-```
-grade/
-├── android/                    # Android platform files
-├── ios/                        # iOS platform files
-├── lib/                        # Application source code
-│   ├── constants/              # Theme constants (colors, styles)
-│   ├── models/                 # Data models (student, course, grade)
-│   ├── providers/              # State management (Provider)
-│   ├── screens/                # UI screens
-│   │   ├── splash_screen.dart
-│   │   ├── login_screen.dart
-│   │   ├── enhanced_auth_screen.dart
-│   │   ├── enhanced_student_dashboard.dart
-│   │   ├── admin_panel_screen.dart
-│   │   ├── main_screen.dart
-│   │   ├── gpa_screen.dart
-│   │   ├── grade_breakdown_screen.dart
-│   │   ├── semester_results_screen.dart
-│   │   ├── history_screen.dart
-│   │   ├── profile_screen.dart
-│   │   ├── notification_screen.dart
-│   │   ├── pdf_export_screen.dart
-│   │   ├── forgot_password_screen.dart
-│   │   └── fix_auth_screen.dart
-│   ├── services/               # Business logic & Firebase integration
-│   │   ├── auth_service.dart
-│   │   ├── grade_service.dart
-│   │   ├── course_service.dart
-│   │   ├── firestore_service.dart
-│   │   ├── notification_service.dart
-│   │   ├── offline_service.dart
-│   │   ├── realtime_service.dart
-│   │   ├── report_generation_service.dart
-│   │   ├── image_upload_service.dart
-│   │   └── local_data_setup.dart
-│   ├── firebase_options.dart   # Firebase configuration
-│   └── main.dart               # App entry point
-├── sample_data/                # Firebase emulator seed data
-├── pubspec.yaml                # Project manifest
-└── README.md                   # This file
-```
-
-## Dependencies
-
-| Package | Version | Purpose |
-|---|---|---|
-| provider | ^6.1.2 | State management |
-| shared_preferences | ^2.3.5 | Local storage |
-| firebase_core | ^3.8.0 | Firebase core |
-| firebase_auth | ^5.3.1 | Authentication |
-| cloud_firestore | ^5.5.0 | NoSQL database |
-| firebase_storage | ^12.3.0 | File storage |
-| fl_chart | ^0.70.2 | Charts |
-| pdf | ^3.11.2 | PDF generation |
-| printing | ^5.14.2 | Print/share PDFs |
-| image_picker | ^1.1.2 | Image selection |
-| intl | ^0.20.2 | Formatting |
-| url_launcher | ^6.3.1 | Open URLs |
-| http | ^1.1.0 | HTTP client |
-| cupertino_icons | ^1.0.8 | iOS icons |
+---
 
 ## License
 
