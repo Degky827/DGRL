@@ -18,18 +18,18 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="View semester results, attendance, registration and university announcements.">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="grade">
+  <meta name="apple-mobile-web-app-title" content="DGRL">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>grade</title>
+  <title>DGRL · Digital Grade-Report Locker</title>
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
@@ -41,6 +41,25 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    // Only invoked by emulator builds. Match FlutterFire's JS modules and
+    // persistence options so the plugin reuses this same Auth instance.
+    async function prepareLocalAuth(host, options) {
+      const version = window.flutterfire_web_sdk_version || '11.9.1';
+      const base = 'https://www.gstatic.com/firebasejs/' + version;
+      const [core, sdk] = await Promise.all([
+        import(base + '/firebase-app.js'), import(base + '/firebase-auth.js')
+      ]);
+      const app = core.initializeApp(options);
+      const auth = sdk.initializeAuth(app, {
+        errorMap: sdk.debugErrorMap,
+        persistence: [sdk.indexedDBLocalPersistence, sdk.browserLocalPersistence, sdk.browserSessionPersistence],
+        popupRedirectResolver: sdk.browserPopupRedirectResolver
+      });
+      sdk.connectAuthEmulator(auth, 'http://' + host + ':9099');
+    }
+  </script>
+  <script src="report.js"></script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
