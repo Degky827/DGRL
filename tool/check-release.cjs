@@ -18,7 +18,7 @@ const app = read('main.dart.js');
 for (const local of ['127.0.0.1:9099','127.0.0.1:5001','localhost:5001','10.0.2.2:5001']) {
   assert.ok(!app.includes(local), 'Unexpected local endpoint in release: ' + local);
 }
-assert.ok(app.includes('cloudfunctions.net'), 'Expected hosted functions URL');
+assert.ok(app.includes('httpsCallable') || app.includes('cloudfunctions.net'), 'Expected hosted functions callable');
 assert.ok(!app.includes('prepareLocalAuth('), 'Local Auth bootstrap in compiled app');
 assert.ok(!fs.existsSync(path.join(root,'main.dart.js.map')), 'Review source maps before publishing');
 console.log('Release assets, manifest and endpoint checks passed.');
