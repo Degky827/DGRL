@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../auth/presentation/providers/auth_provider.dart';
 
 class InboxItem {
   final String source, id, title, message;
@@ -117,3 +119,13 @@ class StudentInbox extends ChangeNotifier {
     super.dispose();
   }
 }
+
+final studentInboxProvider = ChangeNotifierProvider.autoDispose<StudentInbox?>((
+  ref,
+) {
+  final session = ref.watch(authSessionProvider).valueOrNull;
+  final student = session?.student;
+  final id = (student?.uid?.isNotEmpty == true) ? student!.studentId : null;
+  if (id == null) return null;
+  return StudentInbox(id);
+});

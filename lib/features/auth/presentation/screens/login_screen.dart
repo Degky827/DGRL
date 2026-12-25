@@ -6,7 +6,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../app/router/app_router.dart';
 import '../../../../core/config/app_config.dart';
+import '../../../../core/utils/account_validation.dart';
+import '../../../../core/utils/validation.dart';
 import '../../../admin/presentation/screens/admin_panel_screen.dart';
+import '../../../student/data/firestore_service.dart';
 import '../../../student/presentation/screens/main_screen.dart';
 import '../providers/auth_provider.dart';
 import 'forgot_password_screen.dart';
@@ -154,6 +157,237 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     if (await canLaunchUrl(uri)) await launchUrl(uri);
   }
 
+  Future<void> _openRequestAccountDialog() async {
+    final formKey = GlobalKey<FormState>();
+    final nameCtrl = TextEditingController();
+    final idCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final deptCtrl = TextEditingController();
+    final batchCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    bool submitting = false;
+    String? submitError;
+
+    try {
+      final submitted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            scrollable: true,
+            title: const Text('Request an Account'),
+            content: SizedBox(
+              width: 440,
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Fill in your details below to send an account request directly to the administration.',
+                      style: TextStyle(fontSize: 13, color: Color(0xff64748b)),
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: nameCtrl,
+                      maxLength: 120,
+                      decoration: const InputDecoration(
+                        labelText: 'Full Name *',
+                        prefixIcon: Icon(Icons.person_outline),
+                        counterText: '',
+                      ),
+                      validator: (v) => requiredTextError(v, 'Full name'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: idCtrl,
+                      maxLength: 64,
+                      decoration: const InputDecoration(
+                        labelText: 'University / Student ID *',
+                        hintText: 'e.g. bdu1401234',
+                        prefixIcon: Icon(Icons.badge_outlined),
+                        counterText: '',
+                      ),
+                      validator: studentIdError,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: emailCtrl,
+                      maxLength: 160,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                        labelText: 'Contact Email *',
+                        prefixIcon: Icon(Icons.email_outlined),
+                        counterText: '',
+                      ),
+                      validator: emailError,
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: deptCtrl,
+                            maxLength: 100,
+                            decoration: const InputDecoration(
+                              labelText: 'Department',
+                              counterText: '',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextFormField(
+                            controller: batchCtrl,
+                            maxLength: 40,
+                            decoration: const InputDecoration(
+                              labelText: 'Batch / Year',
+                              counterText: '',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: phoneCtrl,
+                      maxLength: 30,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Phone (optional)',
+                        prefixIcon: Icon(Icons.phone_outlined),
+                        counterText: '',
+                      ),
+                      validator: phoneError,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: noteCtrl,
+                      maxLength: 1000,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Message / Reason (optional)',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    if (submitError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        submitError!,
+                        style: const TextStyle(
+                          color: Color(0xffdc2626),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    const Divider(height: 1),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text(
+                          'Prefer email?',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: Color(0xff64748b),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: submitting ? null : _contactAdmin,
+                          icon: const Icon(Icons.mail_outline, size: 16),
+                          label: const Text(
+                            'Email support instead',
+                            style: TextStyle(fontSize: 12.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting ? null : () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        setDialogState(() {
+                          submitting = true;
+                          submitError = null;
+                        });
+                        try {
+                          final rawId = idCtrl.text.trim().toLowerCase();
+                          final studentId =
+                              rawId.startsWith('bdu') ? rawId : 'bdu$rawId';
+                          await FirestoreService().submitAccountRequest(
+                            fullName: nameCtrl.text,
+                            studentId: studentId,
+                            email: emailCtrl.text,
+                            department: deptCtrl.text,
+                            batch: batchCtrl.text,
+                            phone: phoneCtrl.text,
+                            message: noteCtrl.text,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx, true);
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            final isDenied =
+                                e is FirebaseException &&
+                                e.code == 'permission-denied';
+                            setDialogState(() {
+                              submitting = false;
+                              submitError = isDenied
+                                  ? 'Account requests are not enabled on the server yet (deploy firestore.rules) or use email support.'
+                                  : 'Could not submit request. Check your connection or use email support.';
+                            });
+                          }
+                        }
+                      },
+                child: submitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Submit Request'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (submitted == true && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Account request sent to administration. You will be contacted once reviewed.',
+            ),
+            backgroundColor: Color(0xff16a34a),
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+    } finally {
+      nameCtrl.dispose();
+      idCtrl.dispose();
+      emailCtrl.dispose();
+      deptCtrl.dispose();
+      batchCtrl.dispose();
+      phoneCtrl.dispose();
+      noteCtrl.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final busy = _isSubmitting || ref.watch(authSessionProvider).isLoading;
@@ -198,48 +432,90 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         opacity: _fadeIn,
         child: SlideTransition(
           position: _slideUp,
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.16),
-                  blurRadius: 36,
-                  offset: const Offset(0, 18),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                top: 10,
+                left: 10,
+                right: 10,
+                bottom: -10,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.25),
+                    ),
+                  ),
                 ),
-              ],
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(26, 30, 26, 26),
-              child: Form(
-                key: _formKey,
-                child: AutofillGroup(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 72,
-                          height: 72,
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: const Color(0xffe2e8f0)),
-                            boxShadow: [
-                              BoxShadow(
-                                color: primary.withValues(alpha: 0.14),
-                                blurRadius: 16,
-                                offset: const Offset(0, 6),
+              ),
+              Container(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Colors.white, Color(0xfff8fafc)],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                  borderRadius: BorderRadius.circular(26),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.9),
+                    width: 1.5,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xff020617).withValues(alpha: 0.35),
+                      blurRadius: 40,
+                      offset: const Offset(0, 22),
+                    ),
+                    BoxShadow(
+                      color: primary.withValues(alpha: 0.18),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(26, 30, 26, 26),
+                  child: Form(
+                    key: _formKey,
+                    child: AutofillGroup(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 76,
+                              height: 76,
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [Colors.white, Color(0xffeef2ff)],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: const Color(0xffcbd5e1),
+                                ),
+                                boxShadow: [
+                                  const BoxShadow(
+                                    color: Color(0xffcbd5e1),
+                                    offset: Offset(0, 4),
+                                    blurRadius: 0,
+                                  ),
+                                  BoxShadow(
+                                    color: primary.withValues(alpha: 0.2),
+                                    blurRadius: 18,
+                                    offset: const Offset(0, 10),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.asset(
-                              'assets/images/dgrl_logo.png',
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(14),
+                                child: Image.asset(
+                                  'assets/images/dgrl_logo.png',
                               fit: BoxFit.contain,
                               errorBuilder: (_, _, _) => Container(
                                 decoration: BoxDecoration(
@@ -435,32 +711,51 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             ],
                           ),
                         ),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: primary,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size.fromHeight(50),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: busy
+                              ? const []
+                              : [
+                                  const BoxShadow(
+                                    color: Color(0xff08388a),
+                                    offset: Offset(0, 4),
+                                    blurRadius: 0,
+                                  ),
+                                  BoxShadow(
+                                    color: primary.withValues(alpha: 0.34),
+                                    offset: const Offset(0, 12),
+                                    blurRadius: 20,
+                                  ),
+                                ],
                         ),
-                        onPressed: busy ? null : _handleSignIn,
-                        child: busy
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.2,
-                                  color: Colors.white,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: primary,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size.fromHeight(50),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          onPressed: busy ? null : _handleSignIn,
+                          child: busy
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text(
+                                  'Sign in',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
-                              )
-                            : const Text(
-                                'Sign in',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
+                        ),
                       ),
                       const SizedBox(height: 18),
                       const Divider(color: Color(0xffe2e8f0), height: 1),
@@ -474,7 +769,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             style: TextStyle(color: muted, fontSize: 13),
                           ),
                           TextButton(
-                            onPressed: _contactAdmin,
+                            onPressed: _openRequestAccountDialog,
                             child: const Text(
                               'Request an account',
                               style: TextStyle(
@@ -490,6 +785,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 ),
               ),
             ),
+          ),
+            ],
           ),
         ),
       ),

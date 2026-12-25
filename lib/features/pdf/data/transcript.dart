@@ -8,37 +8,69 @@ Future<Uint8List> transcript(StudentPortalState p) async {
   final doc = pw.Document();
   final s = p.currentStudent;
   final date = DateFormat.yMMMMd('en_US').format(DateTime.now());
+  final isoDate = DateFormat('yyyy-MM-dd').format(DateTime.now());
   final navy = PdfColor.fromHex('#0B50BF');
+  final cgpaText = p.cgpa?.toStringAsFixed(2) ?? 'N/A';
+  final studentId = s?.studentId ?? 'unknown';
+  final verificationPayload =
+      'DGRL|$studentId|CGPA:$cgpaText|COURSES:${p.grades.length}|DATE:$isoDate';
+  final refCode =
+      'DGRL-${studentId.toUpperCase()}-${verificationPayload.hashCode.toUnsigned(32).toRadixString(16).toUpperCase().padLeft(8, '0')}';
+
   doc.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.all(32),
-      footer: (c) => pw.Align(
-        alignment: pw.Alignment.centerRight,
-        child: pw.Text(
-          'DGRL    |    $date    |    ${c.pageNumber} / ${c.pagesCount}',
-          style: const pw.TextStyle(fontSize: 9),
-        ),
+      footer: (c) => pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text(
+            'Ref: $refCode',
+            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
+          ),
+          pw.Text(
+            'DGRL    |    $date    |    ${c.pageNumber} / ${c.pagesCount}',
+            style: const pw.TextStyle(fontSize: 9),
+          ),
+        ],
       ),
       build: (_) => [
         pw.Container(
           width: double.infinity,
           color: navy,
           padding: const pw.EdgeInsets.all(18),
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
             children: [
-              pw.Text(
-                'Digital Grade-Report Locker',
-                style: pw.TextStyle(
-                  fontSize: 22,
-                  color: PdfColors.white,
-                  fontWeight: pw.FontWeight.bold,
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'Digital Grade-Report Locker',
+                      style: pw.TextStyle(
+                        fontSize: 22,
+                        color: PdfColors.white,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.Text(
+                      'Official Academic Transcript',
+                      style: const pw.TextStyle(color: PdfColors.white),
+                    ),
+                  ],
                 ),
               ),
-              pw.Text(
-                'Official Academic Transcript',
-                style: const pw.TextStyle(color: PdfColors.white),
+              pw.Container(
+                color: PdfColors.white,
+                padding: const pw.EdgeInsets.all(4),
+                child: pw.BarcodeWidget(
+                  barcode: pw.Barcode.qrCode(),
+                  data: verificationPayload,
+                  width: 56,
+                  height: 56,
+                ),
               ),
             ],
           ),

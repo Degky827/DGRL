@@ -16,6 +16,35 @@ class AppRoutes {
   static const forgotPassword = '/forgot-password';
   static const student = '/student';
   static const admin = '/admin';
+
+  static const studentSections = [
+    'dashboard',
+    'grades',
+    'gpa',
+    'history',
+    'profile',
+    'pdf-report',
+    'analytics',
+    'calendar',
+    'attendance',
+    'registration',
+    'clearance',
+    'messages',
+    'alerts',
+  ];
+
+  static String studentSectionPath(int index) {
+    final slug = (index >= 0 && index < studentSections.length)
+        ? studentSections[index]
+        : studentSections.first;
+    return '$student/$slug';
+  }
+
+  static int studentSectionIndex(String? slug) {
+    if (slug == null) return 0;
+    final i = studentSections.indexOf(slug);
+    return i >= 0 ? i : 0;
+  }
 }
 
 class _RouterRefreshNotifier extends ChangeNotifier {
@@ -63,7 +92,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       if (session.isAdmin) {
         if (location == AppRoutes.splash ||
             isPublicRoute ||
-            location == AppRoutes.student) {
+            location.startsWith(AppRoutes.student)) {
           return AppRoutes.admin;
         }
         return null;
@@ -96,6 +125,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.student,
         builder: (_, _) => const MainScreen(),
+        routes: [
+          GoRoute(
+            path: ':section',
+            builder: (_, state) => MainScreen(
+              initialIndex: AppRoutes.studentSectionIndex(
+                state.pathParameters['section'],
+              ),
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: AppRoutes.admin,

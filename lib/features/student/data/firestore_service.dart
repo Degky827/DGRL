@@ -56,6 +56,98 @@ class FirestoreService {
     return student.studentId;
   }
 
+  Future<List<Map<String, dynamic>>> listChatUsers() async {
+    if (_auth.currentUser == null) {
+      throw StateError('Please sign in again.');
+    }
+    try {
+      final callable = _functions.httpsCallable(
+        'listChatUsers',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 30)),
+      );
+      final result = await callable.call();
+      final raw = result.data?['users'];
+      if (raw is! List) return [];
+      return raw
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
+    } on FirebaseFunctionsException catch (e) {
+      throw StateError(e.message ?? 'Could not load available users.');
+    }
+  }
+
+  Future<Map<String, String>> startConversation({
+    required String title,
+    required List<String> members,
+    required String type,
+  }) async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) throw StateError('Please sign in again.');
+    final uniqueMembers = {...members, uid}.toList();
+    if (type == 'direct' && uniqueMembers.length == 2) {
+      final existing = await FirebaseFirestore.instance
+          .collection('conversations')
+          .where('members', arrayContains: uid)
+          .get();
+      for (final doc in existing.docs) {
+        final data = doc.data();
+        final roomMembers = (data['members'] as List?)?.cast<String>() ?? [];
+        if (roomMembers.length == 2 &&
+            uniqueMembers.every((m) => roomMembers.contains(m))) {
+          return {
+            'docId': doc.id,
+            'title': (data['title'] ?? title).toString(),
+          };
+        }
+      }
+    }
+    final doc = await FirebaseFirestore.instance
+        .collection('conversations')
+        .add({
+          'title': title,
+          'members': uniqueMembers,
+          'type': type,
+          'created_by': uid,
+          'created': FieldValue.serverTimestamp(),
+        });
+    return {'docId': doc.id, 'title': title};
+  }
+
+  Future<void> submitAccountRequest({
+    required String fullName,
+    required String studentId,
+    required String email,
+    String department = '',
+    String batch = '',
+    String phone = '',
+    String message = '',
+  }) async {
+    await FirebaseFirestore.instance.collection('account_requests').add({
+      'full_name': fullName.trim(),
+      'student_id': studentId.trim().toLowerCase(),
+      'email': email.trim(),
+      'department': department.trim(),
+      'batch': batch.trim(),
+      'phone': phone.trim(),
+      'message': message.trim(),
+      'status': 'pending',
+      'created': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> reviewAccountRequest({
+    required DocumentReference<Map<String, dynamic>> docRef,
+    required bool approve,
+    String note = '',
+  }) async {
+    await docRef.update({
+      if (note.trim().isNotEmpty) 'reviewNote': note.trim(),
+      'status': approve ? 'approved' : 'declined',
+      'reviewed': FieldValue.serverTimestamp(),
+    });
+  }
+
   // Get student by student ID
   Future<Student?> getStudentById(String studentId) async {
     try {
@@ -75,10 +167,32 @@ class FirestoreService {
     }
   }
 
-  // Get all students
-  Future<List<Student>> getAllStudents() async {
+  // Get students in bounded batches (paginated)
+  Future<({List<Student> students, DocumentSnapshot? lastDoc})>
+  getStudentsPage({int limit = 50, DocumentSnapshot? startAfter}) async {
     try {
-      final querySnapshot = await _studentsCollection.get();
+      Query q = _studentsCollection.orderBy('student_id').limit(limit);
+      if (startAfter != null) {
+        q = q.startAfterDocument(startAfter);
+      }
+      final snap = await q.get();
+      final students = snap.docs
+          .map((doc) => Student.fromMap(doc.data() as Map<String, dynamic>))
+          .toList();
+      return (
+        students: students,
+        lastDoc: snap.docs.isEmpty ? null : snap.docs.last,
+      );
+    } catch (e) {
+      debugLog('Error getting students page: $e');
+      return (students: <Student>[], lastDoc: null);
+    }
+  }
+
+  // Get all students (bounded to avoid unbounded collection reads)
+  Future<List<Student>> getAllStudents({int limit = 500}) async {
+    try {
+      final querySnapshot = await _studentsCollection.limit(limit).get();
       return querySnapshot.docs
           .map((doc) => Student.fromMap(doc.data() as Map<String, dynamic>))
           .toList();
