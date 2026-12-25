@@ -58,7 +58,378 @@ class _ServiceState extends ConsumerState<_Services> {
     });
   }
 
+  Future<void> _openNewChatDialog() async {
+    final myUid = p.currentStudent?.uid;
+    if (myUid == null || myUid.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Account not linked for messaging.')),
+      );
+      return;
+    }
+    List<Map<String, dynamic>> users = [];
+    String? loadError;
+    bool loading = true;
+    bool creating = false;
+    bool isGroup = false;
+    String query = '';
+    final groupTitleCtrl = TextEditingController();
+    final selectedUids = <String>{};
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) {
+            if (loading && loadError == null && users.isEmpty) {
+              FirestoreService()
+                  .listChatUsers()
+                  .then((list) {
+                    if (ctx.mounted) {
+                      setDlg(() {
+                        users = list;
+                        loading = false;
+                      });
+                    }
+                  })
+                  .catchError((Object e) {
+                    if (ctx.mounted) {
+                      setDlg(() {
+                        loadError = e is StateError
+                            ? e.message
+                            : 'Could not load available users.';
+                        loading = false;
+                      });
+                    }
+                  });
+            }
+            final filtered = users.where((u) {
+              final text =
+                  '${u['full_name']} ${u['student_id']} ${u['department']}'
+                      .toLowerCase();
+              return text.contains(query.toLowerCase());
+            }).toList();
+
+            return AlertDialog(
+              title: const Text('New Conversation'),
+              content: SizedBox(
+                width: 440,
+                height: 430,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(
+                          value: false,
+                          icon: Icon(Icons.person_outline, size: 18),
+                          label: Text('Direct Chat'),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          icon: Icon(Icons.groups_outlined, size: 18),
+                          label: Text('Study Group'),
+                        ),
+                      ],
+                      selected: {isGroup},
+                      onSelectionChanged: creating
+                          ? null
+                          : (v) => setDlg(() {
+                              isGroup = v.first;
+                              selectedUids.clear();
+                            }),
+                    ),
+                    const SizedBox(height: 12),
+                    if (isGroup) ...[
+                      TextField(
+                        controller: groupTitleCtrl,
+                        maxLength: 120,
+                        decoration: const InputDecoration(
+                          labelText: 'Group Name *',
+                          hintText: 'e.g. CS201 Study Group',
+                          border: OutlineInputBorder(),
+                          counterText: '',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    TextField(
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        hintText: 'Search students by name, ID, or dept…',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      onChanged: (v) => setDlg(() => query = v),
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: loading
+                          ? const Center(child: CircularProgressIndicator())
+                          : loadError != null
+                          ? Center(
+                              child: Text(
+                                loadError!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: muted),
+                              ),
+                            )
+                          : filtered.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'No matching users available',
+                                style: TextStyle(color: muted),
+                              ),
+                            )
+                          : ListView.builder(
+                              itemCount: filtered.length,
+                              itemBuilder: (_, i) {
+                                final u = filtered[i];
+                                final uid = u['uid'] as String;
+                                final name = (u['full_name'] ?? '').toString();
+                                final sid = (u['student_id'] ?? '').toString();
+                                final dept = (u['department'] ?? '').toString();
+                                final sub = [
+                                  sid,
+                                  if (dept.isNotEmpty) dept,
+                                ].join(' · ');
+
+                                if (isGroup) {
+                                  return CheckboxListTile(
+                                    value: selectedUids.contains(uid),
+                                    title: Text(name),
+                                    subtitle: Text(sub),
+                                    onChanged: creating
+                                        ? null
+                                        : (v) => setDlg(() {
+                                            if (v == true) {
+                                              selectedUids.add(uid);
+                                            } else {
+                                              selectedUids.remove(uid);
+                                            }
+                                          }),
+                                  );
+                                }
+                                return ListTile(
+                                  leading: CircleAvatar(
+                                    backgroundColor: blue.withValues(
+                                      alpha: 0.12,
+                                    ),
+                                    child: Text(
+                                      name.isNotEmpty
+                                          ? name[0].toUpperCase()
+                                          : '?',
+                                      style: const TextStyle(
+                                        color: blue,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  title: Text(name),
+                                  subtitle: Text(sub),
+                                  trailing: const Icon(
+                                    Icons.chat_bubble_outline,
+                                    size: 18,
+                                    color: blue,
+                                  ),
+                                  onTap: creating
+                                      ? null
+                                      : () async {
+                                          setDlg(() => creating = true);
+                                          try {
+                                            final res =
+                                                await FirestoreService()
+                                                    .startConversation(
+                                                      title:
+                                                          '${p.currentStudent?.fullName ?? id} & $name',
+                                                      members: [uid],
+                                                      type: 'direct',
+                                                    );
+                                            if (ctx.mounted) {
+                                              Navigator.pop(ctx);
+                                            }
+                                            if (mounted) {
+                                              choose(
+                                                'conversation_messages',
+                                                res['docId']!,
+                                                res['title']!,
+                                              );
+                                            }
+                                          } catch (e) {
+                                            if (ctx.mounted) {
+                                              setDlg(() {
+                                                creating = false;
+                                                loadError = e is StateError
+                                                    ? e.message
+                                                    : 'Could not start chat.';
+                                              });
+                                            }
+                                          }
+                                        },
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: creating ? null : () => Navigator.pop(ctx),
+                  child: const Text('Close'),
+                ),
+                if (isGroup)
+                  FilledButton(
+                    onPressed: creating || selectedUids.isEmpty
+                        ? null
+                        : () async {
+                            final title = groupTitleCtrl.text.trim();
+                            if (title.isEmpty) {
+                              setDlg(
+                                () => loadError = 'Enter a group name first.',
+                              );
+                              return;
+                            }
+                            setDlg(() => creating = true);
+                            try {
+                              final res = await FirestoreService()
+                                  .startConversation(
+                                    title: title,
+                                    members: selectedUids.toList(),
+                                    type: 'group',
+                                  );
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              if (mounted) {
+                                choose(
+                                  'conversation_messages',
+                                  res['docId']!,
+                                  res['title']!,
+                                );
+                              }
+                            } catch (e) {
+                              if (ctx.mounted) {
+                                setDlg(() {
+                                  creating = false;
+                                  loadError = e is StateError
+                                      ? e.message
+                                      : 'Could not create group.';
+                                });
+                              }
+                            }
+                          },
+                    child: const Text('Create Group'),
+                  ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      groupTitleCtrl.dispose();
+    }
+  }
+
+  Widget _chatThread(List<Map<String, dynamic>> list) {
+    final ordered = list.reversed.toList();
+    if (ordered.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 32),
+        child: Center(
+          child: txt(
+            'No messages yet. Write below to start the conversation.',
+            14,
+            muted,
+          ),
+        ),
+      );
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 420),
+      child: ListView.separated(
+        shrinkWrap: true,
+        itemCount: ordered.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (_, i) {
+          final r = ordered[i];
+          final isAdminMsg = r['title'] == 'Administration';
+          final isMine = !isAdminMsg && r['student_id'] == id;
+          final sender = isAdminMsg
+              ? 'Administration'
+              : (isMine
+                    ? 'You'
+                    : (r['sender_name'] ?? r['student_id'] ?? 'Student')
+                          .toString());
+          final ts = r['created'] is Timestamp
+              ? DateFormat('MMM d, HH:mm')
+                    .format((r['created'] as Timestamp).toDate())
+              : '';
+          return Align(
+            alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: isMine
+                      ? blue
+                      : (isAdminMsg
+                            ? const Color(0xffeef2ff)
+                            : const Color(0xfff1f5f9)),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          sender,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: isMine
+                                ? Colors.white.withValues(alpha: 0.9)
+                                : (isAdminMsg ? blue : ink),
+                          ),
+                        ),
+                        if (ts.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            ts,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isMine
+                                  ? Colors.white.withValues(alpha: 0.72)
+                                  : muted,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      (r['message'] ?? '').toString(),
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.38,
+                        color: isMine ? Colors.white : ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   int tab = 0;
+  int _retryNonce = 0;
   bool busy = false;
   DateTime day = DateTime.now();
   final message = TextEditingController();
@@ -141,16 +512,28 @@ class _ServiceState extends ConsumerState<_Services> {
     } else if (!shared) {
       q = q.where('student_id', isEqualTo: id);
     }
+    q = q.limit(200);
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      key: ValueKey('$collection:$group'),
+      key: ValueKey('$collection:$group:$_retryNonce'),
       stream: q.snapshots(),
       builder: (_, s) {
         if (s.hasError) {
           return panel(
-            txt(
-              'Records unavailable. Check your connection and access.',
-              14,
-              muted,
+            Row(
+              children: [
+                Expanded(
+                  child: txt(
+                    'Records unavailable. Check your connection and access.',
+                    14,
+                    muted,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => setState(() => _retryNonce++),
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Retry'),
+                ),
+              ],
             ),
           );
         }
@@ -487,18 +870,67 @@ class _ServiceState extends ConsumerState<_Services> {
         ]);
       case 11:
         final matches = search.toLowerCase();
+        void sendCurrentMessage() {
+          final text = message.text.trim();
+          if (busy || text.isEmpty) return;
+          save(source, {
+            'message': text,
+            'sender_name': p.currentStudent?.fullName ?? id,
+            if (channel.isNotEmpty) 'channel': channel,
+          });
+        }
+
         final menu = panel(
           col([
-            TextField(
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Search…',
-                border: OutlineInputBorder(),
-              ),
-              onChanged: (v) => setState(() => search = v),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Search…',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setState(() => search = v),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  tooltip: 'New Chat or Study Group',
+                  onPressed: busy ? null : _openNewChatDialog,
+                  icon: const Icon(Icons.add_comment_outlined),
+                ),
+              ],
             ),
             gap,
-            txt('Course Channels', 16, ink, bold),
+            Material(
+              color: source == 'direct_messages'
+                  ? blue.withValues(alpha: 0.1)
+                  : const Color(0xfff8fafc),
+              borderRadius: BorderRadius.circular(12),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: source == 'direct_messages' ? blue : line,
+                  ),
+                ),
+                leading: const CircleAvatar(
+                  backgroundColor: blue,
+                  child: Icon(
+                    Icons.support_agent_outlined,
+                    color: Colors.white,
+                    size: 20,
+                  ),
+                ),
+                title: txt('Ask Administration', 14, blue, bold),
+                subtitle: txt('Questions, grades, or support', 12, muted),
+                onTap: () => choose('direct_messages', '', 'Administration'),
+              ),
+            ),
+            gap,
+            txt('Course Channels', 15, ink, bold),
             records(
               'course_registrations',
               (entries) => col([
@@ -513,7 +945,9 @@ class _ServiceState extends ConsumerState<_Services> {
                       .contains(matches))
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      selected: channel == code,
+                      selected:
+                          source == 'course_messages' && channel == code,
+                      leading: const Icon(Icons.tag, size: 20, color: blue),
                       title: txt('#$code General', 14, blue, bold),
                       subtitle: txt(
                         a.getCourseInfo(code)?.courseTitle ?? code,
@@ -526,20 +960,52 @@ class _ServiceState extends ConsumerState<_Services> {
               ]),
             ),
             const Divider(),
-            txt('Study Groups & Direct Messages', 16, ink, bold),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: txt('Direct Chats & Study Groups', 15, ink, bold),
+                ),
+                TextButton.icon(
+                  onPressed: busy ? null : _openNewChatDialog,
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('New'),
+                ),
+              ],
+            ),
             records(
               'conversations',
               (rooms) => col([
+                if (rooms.isEmpty)
+                  txt(
+                    'No chats yet. Tap New to message a classmate or start a study group.',
+                    12.5,
+                    muted,
+                  ),
                 for (final room in rooms)
                   if (room['title'].toString().toLowerCase().contains(matches))
                     ListTile(
                       contentPadding: EdgeInsets.zero,
+                      selected:
+                          source == 'conversation_messages' &&
+                          channel == room['docId'],
                       leading: Icon(
-                        (room['members'] as List).length > 2
+                        (room['members'] as List).length > 2 ||
+                                room['type'] == 'group'
                             ? Icons.groups_outlined
                             : Icons.person_outline,
+                        color:
+                            source == 'conversation_messages' &&
+                                channel == room['docId']
+                            ? blue
+                            : muted,
                       ),
-                      title: txt(room['title']),
+                      title: txt(room['title'].toString(), 14, ink, bold),
+                      subtitle: txt(
+                        '${(room['members'] as List).length} members',
+                        12,
+                        muted,
+                      ),
                       onTap: () => choose(
                         'conversation_messages',
                         room['docId'],
@@ -547,11 +1013,6 @@ class _ServiceState extends ConsumerState<_Services> {
                       ),
                     ),
               ]),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: txt('Message administration', 14, blue, bold),
-              onTap: () => choose('direct_messages', '', 'Administration'),
             ),
           ]),
         );
@@ -563,18 +1024,66 @@ class _ServiceState extends ConsumerState<_Services> {
               gap,
               Center(child: txt('Select a conversation', 18, ink, bold)),
               gap,
-              txt(
-                'Choose a course channel, study group, or classmate from the sidebar to start messaging.',
-                14,
-                muted,
+              Center(
+                child: txt(
+                  'Ask Administration a question, join a course channel, or start a chat with classmates.',
+                  14,
+                  muted,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () =>
+                        choose('direct_messages', '', 'Administration'),
+                    icon: const Icon(Icons.support_agent_outlined),
+                    label: const Text('Ask Administration'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _openNewChatDialog,
+                    icon: const Icon(Icons.add_comment_outlined),
+                    label: const Text('Message a Student'),
+                  ),
+                ],
               ),
               space,
             ] else ...[
-              txt(selectedTitle, 17, ink, bold),
-              gap,
+              Row(
+                children: [
+                  if (MediaQuery.sizeOf(context).width < 740)
+                    IconButton(
+                      tooltip: 'Back to conversations',
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () => setState(() {
+                        source = '';
+                        channel = '';
+                        selectedTitle = '';
+                      }),
+                    ),
+                  Expanded(
+                    child: col([
+                      txt(selectedTitle, 17, ink, bold),
+                      txt(
+                        source == 'direct_messages'
+                            ? 'Direct support thread with Administration'
+                            : source == 'course_messages'
+                            ? 'Course channel'
+                            : 'Conversation',
+                        12,
+                        muted,
+                      ),
+                    ]),
+                  ),
+                ],
+              ),
+              const Divider(height: 20),
               records(
                 source,
-                (list) => listing(list.reversed.toList(), 'No messages yet'),
+                _chatThread,
                 group: channel.isEmpty ? null : channel,
               ),
               gap,
@@ -582,21 +1091,16 @@ class _ServiceState extends ConsumerState<_Services> {
                 controller: message,
                 enabled: !busy,
                 maxLength: 2000,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => sendCurrentMessage(),
                 decoration: InputDecoration(
-                  hintText: 'Write a message',
+                  hintText: source == 'direct_messages'
+                      ? 'Ask Administration a question…'
+                      : 'Write a message…',
                   border: const OutlineInputBorder(),
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.send),
-                    onPressed: busy
-                        ? null
-                        : () {
-                            if (message.text.trim().isNotEmpty) {
-                              save(source, {
-                                'message': message.text.trim(),
-                                if (channel.isNotEmpty) 'channel': channel,
-                              });
-                            }
-                          },
+                    onPressed: busy ? null : sendCurrentMessage,
                   ),
                 ),
               ),
@@ -605,11 +1109,11 @@ class _ServiceState extends ConsumerState<_Services> {
         );
         return LayoutBuilder(
           builder: (_, c) => c.maxWidth < 740
-              ? col([menu, gap, thread])
+              ? (source.isEmpty ? menu : thread)
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(width: 316, child: menu),
+                    SizedBox(width: 320, child: menu),
                     const SizedBox(width: 16),
                     Expanded(child: thread),
                   ],

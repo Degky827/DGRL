@@ -20,6 +20,7 @@ class StudentServices extends StatefulWidget {
 class _StudentServicesState extends State<StudentServices> {
   final db = FirebaseFirestore.instance;
   static const feeds = {
+    'account_requests': 'Account Requests',
     'course_registrations': 'Registration',
     'clearance_requests': 'Clearance',
     'direct_messages': 'Messages',
@@ -56,6 +57,99 @@ class _StudentServicesState extends State<StudentServices> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> decideAccountRequest(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+    bool approve,
+  ) async {
+    final data = doc.data();
+    String note = '';
+    bool createNow = approve;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(
+            approve ? 'Approve account request?' : 'Decline account request?',
+          ),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${data["full_name"] ?? ""} (${data["student_id"] ?? ""})',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text('Email: ${data["email"] ?? ""}'),
+              if ((data['department'] ?? '').toString().isNotEmpty)
+                Text('Department: ${data["department"]}'),
+              if ((data['batch'] ?? '').toString().isNotEmpty)
+                Text('Batch: ${data["batch"]}'),
+              if ((data['phone'] ?? '').toString().isNotEmpty)
+                Text('Phone: ${data["phone"]}'),
+              if ((data['message'] ?? '').toString().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text('Note: ${data["message"]}'),
+              ],
+              if (approve) ...[
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: createNow,
+                  onChanged: (v) => setDlg(() => createNow = v ?? true),
+                  title: const Text('Create student account now'),
+                  subtitle: const Text(
+                    'Creates Auth login & sends password setup email',
+                  ),
+                ),
+              ],
+              TextField(
+                maxLength: 500,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Admin note (optional)',
+                ),
+                onChanged: (v) => note = v.trim(),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Confirm'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    await perform(() async {
+      if (approve && createNow) {
+        final student = Student.fromMap({
+          'student_id': data['student_id'] ?? '',
+          'full_name': data['full_name'] ?? '',
+          'department': data['department'] ?? '',
+          'batch': data['batch'] ?? '',
+          'phone': (data['phone'] ?? '').toString().isEmpty
+              ? null
+              : data['phone'],
+          'email': '${data['student_id']}@bdu.edu.et',
+        });
+        await FirestoreService().addStudent(student);
+      }
+      await FirestoreService().reviewAccountRequest(
+        docRef: doc.reference,
+        approve: approve,
+        note: note,
+      );
+    });
   }
 
   Future<void> decide(
@@ -420,7 +514,11 @@ class _StudentServicesState extends State<StudentServices> {
                 ),
               ),
               if (busy) const LinearProgressIndicator(),
-              if (!feeds.keys.take(2).contains(feed))
+              if (!const {
+                'account_requests',
+                'course_registrations',
+                'clearance_requests',
+              }.contains(feed))
                 FilledButton.icon(
                   onPressed: busy ? null : () => compose(),
                   icon: const Icon(Icons.add),
@@ -462,6 +560,7 @@ class _StudentServicesState extends State<StudentServices> {
                               children: [
                                 Text(
                                   [
+                                    d['full_name'],
                                     d['student_id'],
                                     d['title'],
                                     d['department'],
@@ -469,12 +568,22 @@ class _StudentServicesState extends State<StudentServices> {
                                     d['semester'],
                                     d['date'],
                                     d['status'],
-                                  ].whereType<String>().join(' · '),
+                                  ].whereType<String>().where((s) => s.trim().isNotEmpty).join(' · '),
                                   style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                if (d['message'] != null) Text(d['message']),
+                                if (feed == 'account_requests') ...[
+                                  if ((d['email'] ?? '').toString().isNotEmpty)
+                                    Text('Email: ${d["email"]}'),
+                                  if ((d['batch'] ?? '').toString().isNotEmpty)
+                                    Text('Batch: ${d["batch"]}'),
+                                  if ((d['phone'] ?? '').toString().isNotEmpty)
+                                    Text('Phone: ${d["phone"]}'),
+                                ],
+                                if (d['message'] != null &&
+                                    d['message'].toString().trim().isNotEmpty)
+                                  Text(d['message']),
                                 if (d['reviewNote'] != null)
                                   Text('Reviewer note: ${d["reviewNote"]}'),
                                 if (feed == 'attendance')
@@ -485,19 +594,33 @@ class _StudentServicesState extends State<StudentServices> {
                                     child: const Text('Correct attendance'),
                                   ),
                                 if (d['status'] == 'pending' &&
-                                    feeds.keys.take(2).contains(feed))
+                                    const {
+                                      'account_requests',
+                                      'course_registrations',
+                                      'clearance_requests',
+                                    }.contains(feed))
                                   Wrap(
                                     children: [
                                       TextButton(
                                         onPressed: busy
                                             ? null
-                                            : () => decide(doc, true),
+                                            : () => feed == 'account_requests'
+                                                  ? decideAccountRequest(
+                                                      doc,
+                                                      true,
+                                                    )
+                                                  : decide(doc, true),
                                         child: const Text('Approve'),
                                       ),
                                       TextButton(
                                         onPressed: busy
                                             ? null
-                                            : () => decide(doc, false),
+                                            : () => feed == 'account_requests'
+                                                  ? decideAccountRequest(
+                                                      doc,
+                                                      false,
+                                                    )
+                                                  : decide(doc, false),
                                         child: const Text('Decline'),
                                       ),
                                     ],

@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../app/router/app_router.dart';
+import '../../../../core/theme/theme_provider.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../providers/student_portal_provider.dart';
 import '../../domain/models/grade.dart';
@@ -98,14 +99,24 @@ Widget txt(
   double size = 14,
   Color color = ink,
   FontWeight weight = FontWeight.w400,
-]) => Text(
-  s,
-  style: TextStyle(
-    fontSize: size,
-    height: 1.38,
-    color: color,
-    fontWeight: weight,
-  ),
+]) => Builder(
+  builder: (context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final effectiveColor = dark && color == ink
+        ? const Color(0xfff1f5f9)
+        : dark && color == muted
+        ? const Color(0xff94a3b8)
+        : color;
+    return Text(
+      s,
+      style: TextStyle(
+        fontSize: size,
+        height: 1.38,
+        color: effectiveColor,
+        fontWeight: weight,
+      ),
+    );
+  },
 );
 const bold = FontWeight.w600,
     gap = SizedBox(height: 16),
@@ -115,17 +126,25 @@ Widget panel(
   double pad = 20,
   Color color = Colors.white,
   VoidCallback? tap,
-}) => Material(
-  color: color,
-  shape: RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(16),
-    side: const BorderSide(color: line),
-  ),
-  clipBehavior: Clip.antiAlias,
-  child: InkWell(
-    onTap: tap,
-    child: Padding(padding: EdgeInsets.all(pad), child: child),
-  ),
+}) => Builder(
+  builder: (context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final effectiveColor =
+        dark && color == Colors.white ? const Color(0xff1e293b) : color;
+    final effectiveLine = dark ? const Color(0xff334155) : line;
+    return Material(
+      color: effectiveColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: effectiveLine),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: tap,
+        child: Padding(padding: EdgeInsets.all(pad), child: child),
+      ),
+    );
+  },
 );
 Widget col(List<Widget> children) => Column(
   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -184,36 +203,40 @@ class EnhancedStudentDashboard extends ConsumerStatefulWidget {
 }
 
 class _Portal extends ConsumerState<EnhancedStudentDashboard> {
-  StudentInbox? inbox;
   bool direct = false;
 
-  void _syncInbox(dynamic student) {
-    final id = student?.uid?.isNotEmpty == true ? student!.studentId : null;
-    if (inbox?.student != id) {
-      inbox?.dispose();
-      inbox = id == null ? null : (StudentInbox(id)..addListener(refreshInbox));
-    }
+  Widget bell() {
+    final inbox = ref.watch(studentInboxProvider);
+    return IconButton(
+      tooltip: 'Inbox',
+      onPressed: () => select(12),
+      icon: Badge.count(
+        count: inbox?.unread ?? 0,
+        isLabelVisible: (inbox?.unread ?? 0) > 0,
+        child: const Icon(Icons.notifications_outlined),
+      ),
+    );
   }
-
-  void refreshInbox() {
-    if (mounted) setState(() {});
-  }
-
-  Widget bell() => IconButton(
-    tooltip: 'Inbox',
-    onPressed: () => select(12),
-    icon: Badge.count(
-      count: inbox?.unread ?? 0,
-      isLabelVisible: (inbox?.unread ?? 0) > 0,
-      child: const Icon(Icons.notifications_outlined),
-    ),
-  );
   late int page = widget.initialIndex;
   String term = '';
   final scroll = ScrollController();
   StudentPortalState get p => ref.read(studentPortalProvider);
   String get name => p.currentStudent?.fullName ?? 'Student';
   String get latest => p.semesters.lastOrNull ?? '';
+
+  @override
+  void didUpdateWidget(covariant EnhancedStudentDashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialIndex != widget.initialIndex &&
+        widget.initialIndex != page) {
+      setState(() {
+        direct = false;
+        page = widget.initialIndex;
+        term = '';
+      });
+    }
+  }
+
   void select(int i) {
     if (scroll.hasClients) scroll.jumpTo(0);
     setState(() {
@@ -221,18 +244,21 @@ class _Portal extends ConsumerState<EnhancedStudentDashboard> {
       page = i;
       term = '';
     });
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.go(AppRoutes.studentSectionPath(i));
+    }
   }
 
   void open(Widget child) =>
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => child));
   @override
   void dispose() {
-    inbox?.dispose();
     scroll.dispose();
     super.dispose();
   }
 
-  Widget sidebar(bool mobile) => Container(
+  Widget sidebar(bool mobile, StudentInbox? inbox) => Container(
     width: 256,
     color: ink,
     child: SafeArea(
@@ -255,52 +281,77 @@ class _Portal extends ConsumerState<EnhancedStudentDashboard> {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               children: [
-                for (int i = 0; i < labels.length; i++)
+                for (final group in const [
+                  ('OVERVIEW', [0]),
+                  ('ACADEMICS', [1, 2, 3, 6, 5]),
+                  ('CAMPUS SERVICES', [7, 8, 9, 10]),
+                  ('COMMUNICATION & ACCOUNT', [11, 12, 4]),
+                ]) ...[
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Material(
-                      color: page == i ? blue : ink,
-                      borderRadius: BorderRadius.circular(12),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () {
-                          if (mobile) Navigator.pop(context);
-                          select(i);
-                        },
-                        child: SizedBox(
-                          height: 44,
-                          child: Row(
-                            children: [
-                              const SizedBox(width: 16),
-                              Icon(
-                                icons[i],
-                                size: 20,
-                                color: page == i
-                                    ? Colors.white
-                                    : Colors.blueGrey.shade200,
-                              ),
-                              const SizedBox(width: 12),
-                              txt(
-                                labels[i],
-                                14,
-                                page == i
-                                    ? Colors.white
-                                    : Colors.blueGrey.shade200,
-                                page == i ? bold : FontWeight.w500,
-                              ),
-                              if (i == 12 && (inbox?.unread ?? 0) > 0) ...[
-                                const Spacer(),
-                                Badge.count(count: inbox!.unread),
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 3),
+                    child: Text(
+                      group.$1,
+                      style: TextStyle(
+                        fontSize: 10,
+                        letterSpacing: 0.9,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.blueGrey.shade400,
+                      ),
+                    ),
+                  ),
+                  for (final i in group.$2)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Material(
+                        color: page == i ? blue : ink,
+                        borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () {
+                            if (mobile) Navigator.pop(context);
+                            select(i);
+                          },
+                          child: SizedBox(
+                            height: 36,
+                            child: Row(
+                              children: [
                                 const SizedBox(width: 14),
+                                Icon(
+                                  icons[i],
+                                  size: 18,
+                                  color: page == i
+                                      ? Colors.white
+                                      : Colors.blueGrey.shade200,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    labels[i],
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      height: 1.3,
+                                      color: page == i
+                                          ? Colors.white
+                                          : Colors.blueGrey.shade200,
+                                      fontWeight:
+                                          page == i ? bold : FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                if (i == 12 && (inbox?.unread ?? 0) > 0) ...[
+                                  Badge.count(count: inbox!.unread),
+                                  const SizedBox(width: 12),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
+                ],
               ],
             ),
           ),
@@ -318,8 +369,22 @@ class _Portal extends ConsumerState<EnhancedStudentDashboard> {
                 Expanded(
                   child: col([
                     txt(name, 14, Colors.white, bold),
-                    txt('User', 12, Colors.blueGrey.shade300),
+                    txt('Student', 12, Colors.blueGrey.shade300),
                   ]),
+                ),
+                IconButton(
+                  tooltip: ref.watch(themeProvider) == ThemeMode.dark
+                      ? 'Switch to light mode'
+                      : 'Switch to dark mode',
+                  icon: Icon(
+                    ref.watch(themeProvider) == ThemeMode.dark
+                        ? Icons.light_mode_outlined
+                        : Icons.dark_mode_outlined,
+                    size: 18,
+                    color: Colors.white70,
+                  ),
+                  onPressed: () =>
+                      ref.read(themeProvider.notifier).toggleTheme(),
                 ),
               ],
             ),
@@ -349,24 +414,42 @@ class _Portal extends ConsumerState<EnhancedStudentDashboard> {
   );
   @override
   Widget build(BuildContext context) {
-    final portal = ref.watch(studentPortalProvider);
-    _syncInbox(portal.currentStudent);
+    final inbox = ref.watch(studentInboxProvider);
+    final isDark = ref.watch(themeProvider) == ThemeMode.dark;
     final mobile = MediaQuery.sizeOf(context).width < 1024;
+    final portalBg = isDark ? const Color(0xff0f172a) : bg;
+    final portalSurface = isDark ? const Color(0xff1e293b) : Colors.white;
+    final portalLine = isDark ? const Color(0xff334155) : line;
+    final baseTheme = isDark ? ThemeData.dark() : ThemeData.light();
     return Theme(
-      data: ThemeData.light().copyWith(
+      data: baseTheme.copyWith(
         colorScheme: ColorScheme.fromSeed(
           seedColor: blue,
+          brightness: isDark ? Brightness.dark : Brightness.light,
         ).copyWith(primary: blue),
-        dividerColor: line,
+        dividerColor: portalLine,
       ),
       child: Scaffold(
-        backgroundColor: bg,
-        drawer: mobile ? Drawer(width: 256, child: sidebar(true)) : null,
+        backgroundColor: portalBg,
+        drawer: mobile ? Drawer(width: 256, child: sidebar(true, inbox)) : null,
         appBar: mobile
             ? AppBar(
-                backgroundColor: Colors.white,
+                backgroundColor: portalSurface,
+                foregroundColor: isDark ? Colors.white : ink,
                 scrolledUnderElevation: 0,
-                actions: [bell()],
+                actions: [
+                  IconButton(
+                    tooltip: isDark ? 'Light mode' : 'Dark mode',
+                    icon: Icon(
+                      isDark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                    ),
+                    onPressed: () =>
+                        ref.read(themeProvider.notifier).toggleTheme(),
+                  ),
+                  bell(),
+                ],
                 toolbarHeight: 60,
                 titleSpacing: 10,
                 title: Row(
@@ -381,7 +464,7 @@ class _Portal extends ConsumerState<EnhancedStudentDashboard> {
         body: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!mobile) sidebar(false),
+            if (!mobile) sidebar(false, inbox),
             Expanded(
               child: SafeArea(
                 child: SingleChildScrollView(

@@ -1,10 +1,12 @@
 import '../../../auth/presentation/widgets/password_form.dart';
 import 'academic_reports.dart';
+import 'audit_logs_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'student_services.dart';
 import 'semester_screen.dart';
 import '../../../student/data/semesters.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../../../core/utils/account_validation.dart';
 import '../../../../core/utils/validation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -77,11 +79,12 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
       optionsBuilder: (text) =>
           names.where((s) => semesterKey(s).contains(semesterKey(text.text))),
       onSelected: (name) => controller.text = name,
-      fieldViewBuilder: (_, field, focus, submit) => TextField(
+      fieldViewBuilder: (_, field, focus, submit) => TextFormField(
         controller: field,
         focusNode: focus,
         onChanged: (s) => controller.text = semesterName(s),
-        onSubmitted: (_) => submit(),
+        onFieldSubmitted: (_) => submit(),
+        validator: (v) => requiredTextError(v, 'Semester'),
         decoration: const InputDecoration(
           labelText: 'Semester*',
           helperText: 'Select a semester or enter a name',
@@ -209,21 +212,39 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
               ),
             ),
           ),
-          IconButton(
-            icon: const Icon(
-              Icons.notifications_none_outlined,
-              color: Colors.white,
-            ),
-            tooltip: 'Student services',
-            onPressed: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) =>
-                      StudentServices(students: _students, courses: _courses),
+          StreamBuilder<List<int>>(
+            stream: Stream.periodic(const Duration(seconds: 20)).asyncMap((_) async {
+              final db = FirebaseFirestore.instance;
+              final results = await Future.wait([
+                db.collection('account_requests').where('status', isEqualTo: 'pending').count().get(),
+                db.collection('course_registrations').where('status', isEqualTo: 'pending').count().get(),
+                db.collection('clearance_requests').where('status', isEqualTo: 'pending').count().get(),
+              ]);
+              return results.map((r) => r.count ?? 0).toList();
+            }),
+            builder: (_, snap) {
+              final pending = (snap.data ?? const [0, 0, 0]).fold<int>(0, (a, b) => a + b);
+              return IconButton(
+                icon: Badge.count(
+                  count: pending,
+                  isLabelVisible: pending > 0,
+                  child: const Icon(
+                    Icons.support_agent_outlined,
+                    color: Colors.white,
+                  ),
                 ),
+                tooltip: 'Student Services & Requests',
+                onPressed: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          StudentServices(students: _students, courses: _courses),
+                    ),
+                  );
+                  if (mounted) await _loadAll();
+                },
               );
-              if (mounted) await _loadAll();
             },
           ),
           IconButton(
@@ -742,6 +763,19 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(
+                    Icons.history_edu_outlined,
+                    color: AppColors.textPrimary,
+                  ),
+                  title: const Text('Audit Logs'),
+                  subtitle: const Text('View admin actions and approvals'),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const AuditLogsScreen()),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(
                     Icons.cached_rounded,
                     color: AppColors.textPrimary,
                   ),
@@ -946,6 +980,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
   }
 
   void _showAddStudentDialog() {
+    final formKey = GlobalKey<FormState>();
     final idC = TextEditingController();
     final nameC = TextEditingController();
     final deptC = TextEditingController();
@@ -967,6 +1002,8 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
           );
         }
         emailC.text = '$normalized@bdu.edu.et';
+      } else {
+        emailC.clear();
       }
     }
 
@@ -975,45 +1012,81 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Add Student'),
         content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: idC,
-                decoration: _inputDec('Student ID* (e.g. bdu12345)'),
-                onChanged: (_) => autoFill(),
-              ),
-              const SizedBox(height: 10),
-              _field(nameC, 'Full Name*'),
-              const SizedBox(height: 10),
-              _field(deptC, 'Department*'),
-              const SizedBox(height: 10),
-              _field(batchC, 'Batch*'),
-              const SizedBox(height: 10),
-              TextField(
-                controller: emailC,
-                readOnly: true,
-                decoration: _inputDec('Email (auto-generated)'),
-                style: const TextStyle(color: Colors.grey),
-              ),
-              const SizedBox(height: 10),
-              _field(phoneC, 'Phone'),
-              const SizedBox(height: 10),
-              _field(ageC, 'Age', num: true),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                decoration: _inputDec('Sex'),
-                items: ['Male', 'Female', 'Other']
-                    .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                    .toList(),
-                onChanged: (v) => sex = v,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Student ID must start with "bdu" prefix.\nA password setup link will be sent by email.',
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-              ),
-            ],
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: idC,
+                  maxLength: 64,
+                  decoration: _inputDec(
+                    'Student ID* (e.g. bdu12345)',
+                  ).copyWith(counterText: ''),
+                  onChanged: (_) => autoFill(),
+                  validator: studentIdError,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: nameC,
+                  maxLength: 120,
+                  decoration: _inputDec(
+                    'Full Name*',
+                  ).copyWith(counterText: ''),
+                  validator: (v) => requiredTextError(v, 'Full name'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: deptC,
+                  maxLength: 100,
+                  decoration: _inputDec(
+                    'Department*',
+                  ).copyWith(counterText: ''),
+                  validator: (v) => requiredTextError(v, 'Department'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: batchC,
+                  maxLength: 40,
+                  decoration: _inputDec('Batch*').copyWith(counterText: ''),
+                  validator: (v) => requiredTextError(v, 'Batch'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: emailC,
+                  readOnly: true,
+                  decoration: _inputDec('Email (auto-generated)'),
+                  style: const TextStyle(color: Colors.grey),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: phoneC,
+                  keyboardType: TextInputType.phone,
+                  decoration: _inputDec('Phone (optional)'),
+                  validator: phoneError,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: ageC,
+                  keyboardType: TextInputType.number,
+                  decoration: _inputDec('Age (optional)'),
+                  validator: ageError,
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  decoration: _inputDec('Sex'),
+                  items: ['Male', 'Female', 'Other']
+                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                      .toList(),
+                  onChanged: (v) => sex = v,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Student ID must start with "bdu" prefix.\nA password setup link will be sent by email.',
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -1027,11 +1100,8 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
+              if (!formKey.currentState!.validate()) return;
               final normalizedId = _normalizeStudentId(idC.text);
-              if (!validStudent(normalizedId, nameC.text, ageC.text)) {
-                _snack('Enter a valid ID, name and optional positive age');
-                return;
-              }
               try {
                 await _firestoreService.addStudent(
                   Student(
@@ -1040,7 +1110,6 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
                     department: deptC.text.trim(),
                     batch: batchC.text.trim(),
                     email: '$normalizedId@bdu.edu.et',
-
                     phone: phoneC.text.trim().isNotEmpty
                         ? phoneC.text.trim()
                         : null,
@@ -1064,6 +1133,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
   }
 
   void _showEditStudentDialog(Student s) {
+    final formKey = GlobalKey<FormState>();
     final nameC = TextEditingController(text: s.fullName);
     final deptC = TextEditingController(text: s.department);
     final batchC = TextEditingController(text: s.batch);
@@ -1077,34 +1147,66 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Edit Student'),
         content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _field(nameC, 'Full Name*'),
-              const SizedBox(height: 10),
-              _field(deptC, 'Department*'),
-              const SizedBox(height: 10),
-              _field(batchC, 'Batch*'),
-              const SizedBox(height: 10),
-              TextField(
-                controller: emailC,
-                readOnly: true,
-                decoration: _inputDec('Account email'),
-              ),
-              const SizedBox(height: 10),
-              _field(phoneC, 'Phone'),
-              const SizedBox(height: 10),
-              _field(ageC, 'Age', num: true),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: sex,
-                decoration: _inputDec('Sex'),
-                items: ['Male', 'Female', 'Other']
-                    .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                    .toList(),
-                onChanged: (v) => sex = v,
-              ),
-            ],
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: nameC,
+                  maxLength: 120,
+                  decoration: _inputDec(
+                    'Full Name*',
+                  ).copyWith(counterText: ''),
+                  validator: (v) => requiredTextError(v, 'Full name'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: deptC,
+                  maxLength: 100,
+                  decoration: _inputDec(
+                    'Department*',
+                  ).copyWith(counterText: ''),
+                  validator: (v) => requiredTextError(v, 'Department'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: batchC,
+                  maxLength: 40,
+                  decoration: _inputDec('Batch*').copyWith(counterText: ''),
+                  validator: (v) => requiredTextError(v, 'Batch'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: emailC,
+                  readOnly: true,
+                  decoration: _inputDec('Account email'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: phoneC,
+                  keyboardType: TextInputType.phone,
+                  decoration: _inputDec('Phone (optional)'),
+                  validator: phoneError,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: ageC,
+                  keyboardType: TextInputType.number,
+                  decoration: _inputDec('Age (optional)'),
+                  validator: ageError,
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: sex,
+                  decoration: _inputDec('Sex'),
+                  items: ['Male', 'Female', 'Other']
+                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                      .toList(),
+                  onChanged: (v) => sex = v,
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -1118,21 +1220,18 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
-              if (!validStudent(s.studentId, nameC.text, ageC.text) ||
+              if (!formKey.currentState!.validate() ||
                   emailC.text.trim() != s.email) {
-                _snack(
-                  'Check name and age. Account email cannot be changed here.',
-                );
                 return;
               }
               final updated = await _firestoreService
                   .updateStudent(s.studentId, {
-                    'full_name': nameC.text,
-                    'department': deptC.text,
-                    'batch': batchC.text,
-                    'email': emailC.text,
-                    'phone': phoneC.text,
-                    'age': int.tryParse(ageC.text),
+                    'full_name': nameC.text.trim(),
+                    'department': deptC.text.trim(),
+                    'batch': batchC.text.trim(),
+                    'email': emailC.text.trim(),
+                    'phone': phoneC.text.trim(),
+                    'age': int.tryParse(ageC.text.trim()),
                     'sex': sex,
                   });
               if (!updated) {
@@ -1302,6 +1401,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
   }
 
   void _showAddCourseDialog() {
+    final formKey = GlobalKey<FormState>();
     final codeC = TextEditingController();
     final titleC = TextEditingController();
     final creditsC = TextEditingController(text: '3');
@@ -1314,21 +1414,56 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Add Course'),
         content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _field(codeC, 'Course Code*'),
-              const SizedBox(height: 10),
-              _field(titleC, 'Course Title*'),
-              const SizedBox(height: 10),
-              _field(creditsC, 'Credit Hours*', num: true),
-              const SizedBox(height: 10),
-              _field(instrC, 'Instructor*'),
-              const SizedBox(height: 10),
-              _semesterField(semC),
-              const SizedBox(height: 10),
-              _field(deptC, 'Department'),
-            ],
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: codeC,
+                  maxLength: 32,
+                  decoration: _inputDec(
+                    'Course Code* (e.g. CS101)',
+                  ).copyWith(counterText: ''),
+                  validator: courseCodeError,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: titleC,
+                  maxLength: 120,
+                  decoration: _inputDec(
+                    'Course Title*',
+                  ).copyWith(counterText: ''),
+                  validator: (v) => requiredTextError(v, 'Course title'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: creditsC,
+                  keyboardType: TextInputType.number,
+                  decoration: _inputDec('Credit Hours*'),
+                  validator: creditsError,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: instrC,
+                  maxLength: 120,
+                  decoration: _inputDec(
+                    'Instructor*',
+                  ).copyWith(counterText: ''),
+                  validator: (v) => requiredTextError(v, 'Instructor'),
+                ),
+                const SizedBox(height: 10),
+                _semesterField(semC),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: deptC,
+                  maxLength: 100,
+                  decoration: _inputDec(
+                    'Department',
+                  ).copyWith(counterText: ''),
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -1342,22 +1477,15 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
-              if (!validCredits(creditsC.text) ||
-                  codeC.text.trim().isEmpty ||
-                  titleC.text.isEmpty ||
-                  instrC.text.isEmpty ||
-                  semC.text.isEmpty) {
-                _snack('Fill required fields');
-                return;
-              }
+              if (!formKey.currentState!.validate()) return;
               final ok = await _courseService.addCourse(
                 Course(
-                  courseCode: codeC.text,
-                  courseTitle: titleC.text,
-                  creditHours: int.parse(creditsC.text),
-                  instructor: instrC.text,
-                  semester: semC.text,
-                  department: deptC.text,
+                  courseCode: codeC.text.trim().toUpperCase(),
+                  courseTitle: titleC.text.trim(),
+                  creditHours: int.parse(creditsC.text.trim()),
+                  instructor: instrC.text.trim(),
+                  semester: semC.text.trim(),
+                  department: deptC.text.trim(),
                   schedule: CourseSchedule(
                     dayOfWeek: 'Monday',
                     startTime: '09:00',
@@ -1383,6 +1511,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
   }
 
   void _showEditCourseDialog(Course c) {
+    final formKey = GlobalKey<FormState>();
     final idx = _courses.indexWhere((crs) => crs.courseCode == c.courseCode);
     final docId = idx >= 0 ? _courseDocIds[idx] : null;
 
@@ -1397,19 +1526,47 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Edit Course'),
         content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _field(titleC, 'Course Title*'),
-              const SizedBox(height: 10),
-              _field(creditsC, 'Credit Hours*', num: true),
-              const SizedBox(height: 10),
-              _field(instrC, 'Instructor*'),
-              const SizedBox(height: 10),
-              _semesterField(semC),
-              const SizedBox(height: 10),
-              _field(deptC, 'Department'),
-            ],
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: titleC,
+                  maxLength: 120,
+                  decoration: _inputDec(
+                    'Course Title*',
+                  ).copyWith(counterText: ''),
+                  validator: (v) => requiredTextError(v, 'Course title'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: creditsC,
+                  keyboardType: TextInputType.number,
+                  decoration: _inputDec('Credit Hours*'),
+                  validator: creditsError,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: instrC,
+                  maxLength: 120,
+                  decoration: _inputDec(
+                    'Instructor*',
+                  ).copyWith(counterText: ''),
+                  validator: (v) => requiredTextError(v, 'Instructor'),
+                ),
+                const SizedBox(height: 10),
+                _semesterField(semC),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: deptC,
+                  maxLength: 100,
+                  decoration: _inputDec(
+                    'Department',
+                  ).copyWith(counterText: ''),
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -1423,10 +1580,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
-              if (docId == null ||
-                  !validCredits(creditsC.text) ||
-                  [titleC, instrC, semC].any((x) => x.text.trim().isEmpty)) {
-                _snack('Enter required fields and positive integer credits');
+              if (docId == null || !formKey.currentState!.validate()) {
                 return;
               }
               {
@@ -1434,11 +1588,11 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
                   docId,
                   Course(
                     courseCode: c.courseCode,
-                    courseTitle: titleC.text,
-                    creditHours: int.parse(creditsC.text),
-                    instructor: instrC.text,
-                    semester: semC.text,
-                    department: deptC.text,
+                    courseTitle: titleC.text.trim(),
+                    creditHours: int.parse(creditsC.text.trim()),
+                    instructor: instrC.text.trim(),
+                    semester: semC.text.trim(),
+                    department: deptC.text.trim(),
                     schedule: c.schedule,
                     isActive: c.isActive,
                     maxCapacity: c.maxCapacity,
@@ -1621,6 +1775,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
   }
 
   Future<void> _showAddGradeDialog() async {
+    final formKey = GlobalKey<FormState>();
     final studentC = TextEditingController(text: _selectedStudentId ?? '');
     final courseC = TextEditingController();
     final midC = TextEditingController();
@@ -1646,57 +1801,101 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
           builder: (context, setDialogState) => AlertDialog(
             title: const Text('Add Grade'),
             content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _field(studentC, 'Student ID*'),
-                  const SizedBox(height: 10),
-                  if (registrations.isNotEmpty)
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedRegCourse,
-                      decoration: _inputDec('Course Code*'),
-                      isExpanded: true,
-                      items: registrations.map((reg) {
-                        String title = reg.courseCode;
-                        final idx = _courses.indexWhere(
-                          (c) => c.courseCode == reg.courseCode,
-                        );
-                        if (idx != -1) {
-                          title =
-                              '${_courses[idx].courseCode} - ${_courses[idx].courseTitle}';
-                        }
-                        return DropdownMenuItem(
-                          value: reg.courseCode,
-                          child: Text(title),
-                        );
-                      }).toList(),
-                      onChanged: (v) {
-                        setDialogState(() {
-                          selectedRegCourse = v;
-                          courseC.text = v ?? '';
-                          if (v != null) {
-                            final regIdx = registrations.indexWhere(
-                              (r) => r.courseCode == v,
-                            );
-                            if (regIdx != -1 &&
-                                registrations[regIdx].semester.isNotEmpty) {
-                              semC.text = registrations[regIdx].semester;
-                            }
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: studentC,
+                      maxLength: 64,
+                      decoration: _inputDec(
+                        'Student ID* (e.g. bdu1401234)',
+                      ).copyWith(counterText: ''),
+                      validator: studentIdError,
+                    ),
+                    const SizedBox(height: 10),
+                    if (registrations.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedRegCourse,
+                        decoration: _inputDec('Course Code*'),
+                        isExpanded: true,
+                        validator: (v) =>
+                            v == null || v.isEmpty ? 'Select a course' : null,
+                        items: registrations.map((reg) {
+                          String title = reg.courseCode;
+                          final idx = _courses.indexWhere(
+                            (c) => c.courseCode == reg.courseCode,
+                          );
+                          if (idx != -1) {
+                            title =
+                                '${_courses[idx].courseCode} - ${_courses[idx].courseTitle}';
                           }
-                        });
+                          return DropdownMenuItem(
+                            value: reg.courseCode,
+                            child: Text(title),
+                          );
+                        }).toList(),
+                        onChanged: (v) {
+                          setDialogState(() {
+                            selectedRegCourse = v;
+                            courseC.text = v ?? '';
+                            if (v != null) {
+                              final regIdx = registrations.indexWhere(
+                                (r) => r.courseCode == v,
+                              );
+                              if (regIdx != -1 &&
+                                  registrations[regIdx].semester.isNotEmpty) {
+                                semC.text = registrations[regIdx].semester;
+                              }
+                            }
+                          });
+                        },
+                      )
+                    else
+                      TextFormField(
+                        controller: courseC,
+                        maxLength: 32,
+                        decoration: _inputDec(
+                          'Course Code*',
+                        ).copyWith(counterText: ''),
+                        validator: courseCodeError,
+                      ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: midC,
+                      keyboardType: TextInputType.number,
+                      decoration: _inputDec('Mid Score (0-100)*'),
+                      validator: (v) => scoreError(v),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: assignC,
+                      keyboardType: TextInputType.number,
+                      decoration: _inputDec('Assignment Score (0-100)*'),
+                      validator: (v) => scoreError(v),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: finalC,
+                      keyboardType: TextInputType.number,
+                      decoration: _inputDec('Final Score (0-100)*'),
+                      validator: (v) {
+                        final err = scoreError(v);
+                        if (err != null) return err;
+                        if (!validMarks(midC.text, assignC.text, v ?? '')) {
+                          return 'Total of Mid + Assignment + Final must be ≤ 100';
+                        }
+                        return null;
                       },
-                    )
-                  else
-                    _field(courseC, 'Course Code*'),
-                  const SizedBox(height: 10),
-                  _field(midC, 'Mid Score (0-100)*', num: true),
-                  const SizedBox(height: 10),
-                  _field(assignC, 'Assignment Score (0-100)*', num: true),
-                  const SizedBox(height: 10),
-                  _field(finalC, 'Final Score (0-100)*', num: true),
-                  const SizedBox(height: 10),
-                  _field(semC, 'Semester (defaults to course)'),
-                ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: semC,
+                      decoration: _inputDec('Semester (defaults to course)'),
+                    ),
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -1710,6 +1909,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
                   foregroundColor: Colors.white,
                 ),
                 onPressed: () async {
+                  if (!formKey.currentState!.validate()) return;
                   final sid = _normalizeStudentId(studentC.text);
                   final ccode = courseC.text.trim().toUpperCase();
                   final matches = _courses.where(
@@ -1726,23 +1926,12 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
                     return;
                   }
 
-                  if (sid.isEmpty || ccode.isEmpty || sem.isEmpty) {
-                    _snack('Fill required fields');
-                    return;
-                  }
-
-                  if (!validMarks(midC.text, assignC.text, finalC.text)) {
-                    _snack(
-                      'Enter all marks. Scores must be nonnegative and total at most 100.',
-                    );
-                    return;
-                  }
                   final grade = Grade.create(
                     studentId: sid,
                     courseCode: ccode,
-                    midScore: double.parse(midC.text),
-                    assignmentScore: double.parse(assignC.text),
-                    finalScore: double.parse(finalC.text),
+                    midScore: double.parse(midC.text.trim()),
+                    assignmentScore: double.parse(assignC.text.trim()),
+                    finalScore: double.parse(finalC.text.trim()),
                     semester: sem,
                   );
                   final ok = await _gradeService.addGrade(grade);
