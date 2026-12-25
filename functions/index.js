@@ -1,4 +1,5 @@
 const {onCall,HttpsError}=require('firebase-functions/v2/https');
+const {onDocumentCreated}=require('firebase-functions/v2/firestore');
 const {initializeApp}=require('firebase-admin/app');
 const {getFirestore}=require('firebase-admin/firestore');
 const {getAuth}=require('firebase-admin/auth');
@@ -24,6 +25,12 @@ exports.createStudent=onCall(async ({auth,data})=>{
   }
   try{
     await ref.create({student_id:id,full_name:name.trim(),department,batch,age,phone,sex,email,uid:user.uid});
+    await db.collection('audit_logs').add({
+      action:'create_student',
+      target:id,
+      actor:auth.uid??'admin',
+      created:FieldValue.serverTimestamp(),
+    });
   }catch(e){
     if(!(await ref.get()).exists) await getAuth().deleteUser(user.uid);
     throw e;
@@ -83,6 +90,68 @@ exports.registerCourse=onCall(async ({auth,data})=>{
     tx.update(course.ref,{current_enrolled:FieldValue.increment(1)});
     tx.update(requests.doc(request),{status:'registered',is_active:true,
       reviewed:FieldValue.serverTimestamp(),registration_date:new Date().toISOString()});
+    tx.set(db.collection('audit_logs').doc(),{
+      action:'approve_registration',
+      target:id,
+      course_code:code,
+      semester,
+      actor:auth.uid??'admin',
+      created:FieldValue.serverTimestamp(),
+    });
     return {status:'registered'};
+  });
+});
+
+exports.listChatUsers=onCall(async ({auth})=>{
+  if(!auth) throw new HttpsError('unauthenticated','Sign in first.');
+  const snap=await db.collection('students').get();
+  const users=[];
+  for(const doc of snap.docs){
+    const d=doc.data();
+    if(typeof d.uid==='string'&&d.uid&&d.uid!==auth.uid){
+      users.push({
+        uid:d.uid,
+        student_id:d.student_id||doc.id,
+        full_name:d.full_name||d.student_id||doc.id,
+        department:d.department||'',
+        batch:d.batch||'',
+      });
+    }
+  }
+  users.sort((a,b)=>a.full_name.localeCompare(b.full_name));
+  return {users};
+});
+
+exports.onGradeCreated=onDocumentCreated('grades/{gradeId}',async (event)=>{
+  const data=event.data?.data();
+  if(!data||typeof data.student_id!=='string'||!data.student_id) return;
+  const ref=db.collection('notifications').doc();
+  const code=String(data.course_code??'Course');
+  const sem=String(data.semester??'');
+  const total=data.total_score??'';
+  const letter=String(data.letter_grade??'');
+  await ref.set({
+    id:ref.id,
+    userId:data.student_id,
+    isRead:false,
+    type:'grade',
+    timestamp:FieldValue.serverTimestamp(),
+    title:`New Grade Posted · ${code}`,
+    message:`${sem} · Total: ${total}/100${letter?` (${letter})`:''}`,
+  });
+});
+
+exports.onAdminReplyCreated=onDocumentCreated('direct_messages/{msgId}',async (event)=>{
+  const data=event.data?.data();
+  if(!data||data.title!=='Administration'||typeof data.student_id!=='string'||!data.student_id) return;
+  const ref=db.collection('notifications').doc();
+  await ref.set({
+    id:ref.id,
+    userId:data.student_id,
+    isRead:false,
+    type:'message',
+    timestamp:FieldValue.serverTimestamp(),
+    title:'Reply from Administration',
+    message:String(data.message??'').slice(0,200),
   });
 });

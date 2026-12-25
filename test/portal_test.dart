@@ -110,6 +110,28 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Request an account opens form with email fallback', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(420, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(_portalApp(const LoginScreen()));
+    await tester.pumpAndSettle();
+    final requestBtn = find.text('Request an account');
+    await tester.ensureVisible(requestBtn);
+    await tester.tap(requestBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Request an Account'), findsOneWidget);
+    expect(find.text('Full Name *'), findsOneWidget);
+    expect(find.text('University / Student ID *'), findsOneWidget);
+    expect(find.text('Contact Email *'), findsOneWidget);
+    expect(find.text('Submit Request'), findsOneWidget);
+    expect(find.text('Email support instead'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('all-semester transcript produces PDF bytes', () async {
     final bytes = await transcript(_FakePortalState());
     expect(String.fromCharCodes(bytes.take(4)), '%PDF');

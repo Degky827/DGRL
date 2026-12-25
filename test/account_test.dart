@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grade/core/utils/account_validation.dart';
+import 'package:grade/core/utils/validation.dart';
 import 'package:grade/features/student/data/image_upload_service.dart';
 import 'package:grade/features/auth/presentation/widgets/password_form.dart';
 import 'package:grade/features/auth/presentation/screens/forgot_password_screen.dart';
@@ -36,6 +37,32 @@ void main() {
     for (final age in ['0', '-4', '0x12', '1.75']) {
       expect(ageError(age), isNotNull);
     }
+  });
+  test('centralized form validators enforce bdu IDs, courses, credits, and scores', () {
+    expect(studentIdError('bdu1401234'), isNull);
+    expect(studentIdError('1401234'), isNull);
+    expect(studentIdError(''), isNotNull);
+    expect(studentIdError('bdu'), isNotNull);
+    expect(studentIdError('bdu/123'), isNotNull);
+    expect(studentIdError('1401234', allowAutoPrefix: false), isNotNull);
+
+    expect(requiredTextError('CS', 'Department'), isNull);
+    expect(requiredTextError('   ', 'Department'), isNotNull);
+
+    expect(emailError('student@bdu.edu.et'), isNull);
+    expect(emailError('bad-email'), isNotNull);
+
+    expect(courseCodeError('CS101'), isNull);
+    expect(courseCodeError('CS/101'), isNotNull);
+    expect(courseCodeError('A'), isNotNull);
+
+    expect(creditsError('3'), isNull);
+    expect(creditsError('0'), isNotNull);
+    expect(creditsError('31'), isNotNull);
+
+    expect(scoreError('45.5'), isNull);
+    expect(scoreError('-1'), isNotNull);
+    expect(scoreError('101'), isNotNull);
   });
   test(
     'recovery accepts university IDs, administrator and valid email forms',

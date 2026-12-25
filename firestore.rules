@@ -34,7 +34,9 @@ service cloud.firestore {
        request.resource.data.keys().hasOnly(['created','student_id','department','status','title','message']);
    }
    match /direct_messages/{key} {
-     allow create: if validMessage() && request.resource.data.keys().hasOnly(['created','student_id','message']);
+     allow create: if validMessage() &&
+       request.resource.data.keys().hasOnly(['created','student_id','message','sender_name']) &&
+       (!('sender_name' in request.resource.data) || (request.resource.data.sender_name is string && request.resource.data.sender_name.size() <= 120));
    }
    match /course_channels/{code}/members/{uid} {
      allow read,write: if admin();
@@ -42,19 +44,46 @@ service cloud.firestore {
    match /course_messages/{key} {
      allow read: if admin() || member(resource.data.channel);
      allow create: if validMessage() && member(request.resource.data.channel) &&
-       request.resource.data.keys().hasOnly(['created','student_id','channel','message']);
+       request.resource.data.keys().hasOnly(['created','student_id','channel','message','sender_name']) &&
+       (!('sender_name' in request.resource.data) || (request.resource.data.sender_name is string && request.resource.data.sender_name.size() <= 120));
    }
    match /conversations/{room} {
      allow read: if admin() || (request.auth != null && request.auth.uid in resource.data.members);
-     allow write: if admin();
+     allow create: if admin() || (
+       request.auth != null &&
+       request.auth.uid in request.resource.data.members &&
+       request.resource.data.members is list &&
+       request.resource.data.members.size() >= 2 &&
+       request.resource.data.members.size() <= 50 &&
+       request.resource.data.title is string &&
+       request.resource.data.title.size() > 0 &&
+       request.resource.data.title.size() <= 120 &&
+       request.resource.data.created == request.time &&
+       request.resource.data.keys().hasOnly(['title','members','created','type','created_by'])
+     );
+     allow update, delete: if admin();
    }
    function participant(room) {
      return request.auth != null && request.auth.uid in get(/databases/$(database)/documents/conversations/$(room)).data.members;
    }
    match /conversation_messages/{key} {
-     allow read: if participant(resource.data.channel);
-     allow create: if participant(request.resource.data.channel) && validMessage() &&
-       request.resource.data.keys().hasOnly(['student_id','created','message','channel']);
+     allow read: if admin() || participant(resource.data.channel);
+     allow create: if (admin() || participant(request.resource.data.channel)) && validMessage() &&
+       request.resource.data.keys().hasOnly(['student_id','created','message','channel','sender_name']) &&
+       (!('sender_name' in request.resource.data) || (request.resource.data.sender_name is string && request.resource.data.sender_name.size() <= 120));
+   }
+   match /account_requests/{key} {
+     allow read, update, delete: if admin();
+     allow create: if request.resource.data.status == 'pending' &&
+       request.resource.data.created == request.time &&
+       request.resource.data.full_name is string && request.resource.data.full_name.size() > 0 && request.resource.data.full_name.size() <= 120 &&
+       request.resource.data.student_id is string && request.resource.data.student_id.size() > 0 && request.resource.data.student_id.size() <= 64 &&
+       request.resource.data.email is string && request.resource.data.email.size() > 0 && request.resource.data.email.size() <= 160 &&
+       request.resource.data.department is string && request.resource.data.department.size() <= 100 &&
+       request.resource.data.batch is string && request.resource.data.batch.size() <= 40 &&
+       request.resource.data.phone is string && request.resource.data.phone.size() <= 30 &&
+       request.resource.data.message is string && request.resource.data.message.size() <= 1000 &&
+       request.resource.data.keys().hasOnly(['created','status','full_name','student_id','email','department','batch','phone','message']);
    }
    match /students/{id}/read_receipts/{key} {
      allow read: if owner(id);
@@ -94,6 +123,10 @@ service cloud.firestore {
    match /pending_updates/{id} {
      allow read: if admin() || owner(resource.data.student_id);
      allow write: if admin();
+   }
+   match /audit_logs/{id} {
+     allow read: if admin();
+     allow write: if false;
    }
  }
 }
